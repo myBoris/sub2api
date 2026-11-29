@@ -12,7 +12,7 @@ vi.mock('@/router/title', () => ({ resolveRouteDocumentTitle: () => 'Management'
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('user resource management routes', () => {
-  it.each(['/groups', '/accounts'])('requires login without requiring the admin role for %s', async path => {
+  it.each(['/groups', '/accounts', '/subscription-requests'])('requires login without requiring the admin role for %s', async path => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
     const { default: router } = await import('@/router')
     const record = router.getRoutes().find(route => route.path === path)

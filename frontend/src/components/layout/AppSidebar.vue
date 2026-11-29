@@ -761,6 +761,7 @@ const userNavItems = computed((): NavItem[] => finalizeNav([
   ...buildSelfNavItems(true),
   { path: '/groups', label: t('nav.groups'), icon: FolderIcon },
   { path: '/accounts', label: t('nav.accounts'), icon: GlobeIcon },
+  { path: '/subscription-requests', label: '申请订阅账号', icon: UsersIcon },
 ]))
 
 // Personal navigation items (for admin's "My Account" section, without Dashboard).

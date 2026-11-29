@@ -325,6 +325,17 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/subscription-requests',
+    name: 'UserSubscriptionRequests',
+    component: () => import('@/views/user/SubscriptionRequestsView.vue'),
+    beforeEnter: () => useAuthStore().isAdmin ? '/admin/dashboard' : true,
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: '申请订阅账号'
+    }
+  },
+  {
     path: '/purchase',
     name: 'PurchaseSubscription',
     component: () => import('@/views/user/PaymentView.vue'),
