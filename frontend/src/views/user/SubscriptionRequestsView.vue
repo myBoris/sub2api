@@ -109,7 +109,7 @@ async function load() {
     if (current !== generation || userId !== auth.user?.id || !canRequest.value) return false
     plans.value = catalog.plans
     requests.value = history.items
-    planId.value = pending.value?.plan_id ?? plans.value[0]?.id ?? null
+    planId.value = plans.value.find(plan => plan.id === pending.value?.plan_id)?.id ?? plans.value[0]?.id ?? null
     loaded.value = true
     return true
   } catch (err) {

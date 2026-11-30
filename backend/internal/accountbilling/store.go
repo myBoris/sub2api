@@ -46,13 +46,13 @@ func databaseError(err error) error {
 
 func (s *Store) Catalog(ctx context.Context) (Catalog, error) {
 	c := Catalog{Plans: []Plan{}, Payers: []Payer{}}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,platform,name,price_cents,cost_cents FROM custom_billing_plans ORDER BY platform,name,id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,platform,name,price_cents,cost_cents,enabled FROM custom_billing_plans ORDER BY platform,name,id`)
 	if err != nil {
 		return c, err
 	}
 	for rows.Next() {
 		var p Plan
-		if err = rows.Scan(&p.ID, &p.Platform, &p.Name, &p.Price, &p.Cost); err != nil {
+		if err = rows.Scan(&p.ID, &p.Platform, &p.Name, &p.Price, &p.Cost, &p.Enabled); err != nil {
 			_ = rows.Close()
 			return c, err
 		}
@@ -78,7 +78,7 @@ func (s *Store) Catalog(ctx context.Context) (Catalog, error) {
 	return c, rows.Err()
 }
 
-func (s *Store) SavePlan(ctx context.Context, id int64, p Plan, costProvided ...bool) (Plan, error) {
+func (s *Store) SavePlan(ctx context.Context, id int64, p Plan, enabled *bool, costProvided ...bool) (Plan, error) {
 	p.Platform = strings.TrimSpace(p.Platform)
 	p.Name = strings.TrimSpace(p.Name)
 	if !validName(p.Platform) || !validName(p.Name) || p.Price < 0 || p.Price > 999999999999 || p.Cost < 0 || p.Cost > 999999999999 {
@@ -86,13 +86,13 @@ func (s *Store) SavePlan(ctx context.Context, id int64, p Plan, costProvided ...
 	}
 	var err error
 	if id == 0 {
-		err = s.db.QueryRowContext(ctx, `INSERT INTO custom_billing_plans(platform,name,price_cents,cost_cents) VALUES($1,$2,$3,$4) RETURNING id`, p.Platform, p.Name, p.Price, p.Cost).Scan(&p.ID)
+		err = s.db.QueryRowContext(ctx, `INSERT INTO custom_billing_plans(platform,name,price_cents,cost_cents,enabled) VALUES($1,$2,$3,$4,COALESCE($5,TRUE)) RETURNING id,enabled`, p.Platform, p.Name, p.Price, p.Cost, enabled).Scan(&p.ID, &p.Enabled)
 	} else {
 		var cost any = p.Cost
 		if len(costProvided) > 0 && !costProvided[0] {
 			cost = nil
 		}
-		err = s.db.QueryRowContext(ctx, `UPDATE custom_billing_plans SET platform=$1,name=$2,price_cents=$3,cost_cents=COALESCE($4,cost_cents) WHERE id=$5 RETURNING id,cost_cents`, p.Platform, p.Name, p.Price, cost, id).Scan(&p.ID, &p.Cost)
+		err = s.db.QueryRowContext(ctx, `UPDATE custom_billing_plans SET platform=$1,name=$2,price_cents=$3,cost_cents=COALESCE($4,cost_cents),enabled=COALESCE($5,enabled) WHERE id=$6 RETURNING id,cost_cents,enabled`, p.Platform, p.Name, p.Price, cost, enabled, id).Scan(&p.ID, &p.Cost, &p.Enabled)
 	}
 	return p, databaseError(err)
 }

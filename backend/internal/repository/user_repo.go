@@ -20,6 +20,7 @@ import (
 	dbuser "github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/ent/userallowedgroup"
 	"github.com/Wei-Shaw/sub2api/ent/usersubscription"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ownership"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
@@ -164,6 +165,11 @@ func (r *userRepository) create(ctx context.Context, userIn *service.User, guard
 	}
 	if err := ensureEmailAuthIdentityWithClient(txCtx, txClient, created.ID, created.Email, "user_repo_create"); err != nil {
 		return err
+	}
+	if ownership.NeedsRegistrationGroup(txCtx) {
+		if err := createRegistrationGroup(txCtx, txClient, created.ID, created.Email); err != nil {
+			return fmt.Errorf("create registration group: %w", err)
+		}
 	}
 
 	if ownedTx != nil {

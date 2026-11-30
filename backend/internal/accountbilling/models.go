@@ -50,6 +50,7 @@ type Plan struct {
 	Name     string `json:"name"`
 	Price    Money  `json:"price"`
 	Cost     Money  `json:"cost"`
+	Enabled  bool   `json:"enabled"`
 }
 
 type Payer struct {

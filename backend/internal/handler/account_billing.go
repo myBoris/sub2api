@@ -89,6 +89,7 @@ func (h *AccountBillingHandler) SavePlan(c *gin.Context) {
 		}
 	}
 	var request struct {
+		Enabled  *bool                 `json:"enabled"`
 		Platform string                `json:"platform"`
 		Name     string                `json:"name"`
 		Price    *accountbilling.Money `json:"price"`
@@ -102,7 +103,7 @@ func (h *AccountBillingHandler) SavePlan(c *gin.Context) {
 	if request.Cost != nil {
 		cost = *request.Cost
 	}
-	p, err := h.store.SavePlan(c.Request.Context(), id, accountbilling.Plan{Platform: request.Platform, Name: request.Name, Price: *request.Price, Cost: cost}, request.Cost != nil)
+	p, err := h.store.SavePlan(c.Request.Context(), id, accountbilling.Plan{Platform: request.Platform, Name: request.Name, Price: *request.Price, Cost: cost}, request.Enabled, request.Cost != nil)
 	if err != nil {
 		billingError(c, err)
 		return

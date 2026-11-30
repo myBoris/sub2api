@@ -8,6 +8,7 @@ export interface BillingPlan {
   name: string
   price: number
   cost: number
+  enabled: boolean
 }
 
 export interface BillingPayer {

@@ -48,6 +48,7 @@
                   <th>套餐名字</th>
                   <th>人民币售价</th>
                   <th>人民币成本</th>
+                  <th>状态</th>
                   <th>操作</th>
                 </tr>
               </thead>
@@ -57,6 +58,7 @@
                   <td class="font-medium">{{ plan.name }}</td>
                   <td>¥{{ money(plan.price) }}</td>
                   <td>¥{{ money(plan.cost) }}</td>
+                  <td>{{ plan.enabled ? '已启用' : '已停用' }}</td>
                   <td>
                     <div class="flex gap-4">
                       <button class="text-primary-600" @click="openPlan(plan)">
@@ -77,7 +79,7 @@
                   </td>
                 </tr>
                 <tr v-if="!filteredPlans.length">
-                  <td colspan="5" class="py-10 text-center text-gray-500">
+                  <td colspan="6" class="py-10 text-center text-gray-500">
                     {{
                       planSearch ? '没有匹配的套餐' : '暂无套餐，请先新增套餐'
                     }}
@@ -198,6 +200,10 @@
             step="0.01"
             class="input mt-2"
         /></label>
+        <div v-if="dialog === 'plan'" class="flex items-center justify-between text-sm">
+          <span id="billing-plan-enabled-label">启用套餐</span>
+          <Toggle v-model="form.enabled" aria-labelledby="billing-plan-enabled-label" :disabled="saving" />
+        </div>
       </form>
       <template #footer
         ><div class="flex justify-end gap-3">
@@ -248,6 +254,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import Toggle from '@/components/common/Toggle.vue'
 import { useAppStore } from '@/stores/app'
 import {
   getCatalog,
@@ -276,7 +283,7 @@ const pendingDelete = ref<{
   id: number
   name: string
 } | null>(null)
-const form = reactive({ platform: '', name: '', price: 0, cost: 0 })
+const form = reactive({ platform: '', name: '', price: 0, cost: 0, enabled: true })
 const filteredPlans = computed(() =>
   plans.value.filter((p) =>
     `${p.platform} ${p.name}`
@@ -312,6 +319,7 @@ function openPlan(plan?: BillingPlan) {
     name: plan?.name ?? '',
     price: plan?.price ?? 0,
     cost: plan?.cost ?? 0,
+    enabled: plan?.enabled ?? true,
   })
   dialog.value = 'plan'
 }

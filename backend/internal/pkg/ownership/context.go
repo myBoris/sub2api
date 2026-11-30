@@ -19,3 +19,13 @@ func UserID(ctx context.Context) (int64, bool) {
 	id, ok := ctx.Value(userKey{}).(int64)
 	return id, ok && id > 0
 }
+
+type registrationGroupKey struct{}
+
+func WithRegistrationGroup(ctx context.Context) context.Context {
+	return context.WithValue(ctx, registrationGroupKey{}, true)
+}
+
+func NeedsRegistrationGroup(ctx context.Context) bool {
+	return ctx.Value(registrationGroupKey{}) == true
+}

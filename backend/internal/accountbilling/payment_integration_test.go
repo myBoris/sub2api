@@ -47,7 +47,7 @@ func TestAccountPaymentPostgresConcurrencyAndFulfillment(t *testing.T) {
 		CREATE TABLE payment_orders(id BIGINT PRIMARY KEY,user_id BIGINT NOT NULL,order_type TEXT NOT NULL,
 			status TEXT NOT NULL,amount NUMERIC(20,2) NOT NULL,paid_at TIMESTAMPTZ,expires_at TIMESTAMPTZ NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`)
 	require.NoError(t, err)
-	for _, file := range []string{"253_custom_account_billing.sql", "254_custom_billing_renewal_schedule.sql", "256_custom_account_payment_orders.sql", "258_custom_billing_cost.sql"} {
+	for _, file := range []string{"253_custom_account_billing.sql", "254_custom_billing_renewal_schedule.sql", "256_custom_account_payment_orders.sql", "258_custom_billing_cost.sql", "260_custom_billing_plan_enabled.sql"} {
 		migration, readErr := os.ReadFile(filepath.Join("..", "..", "migrations", file))
 		require.NoError(t, readErr)
 		_, execErr := db.Exec(string(migration))
@@ -280,7 +280,7 @@ func TestAccountPaymentPostgresConcurrencyAndFulfillment(t *testing.T) {
 	// Nonzero cost scenarios use the same real ledger and gateway transaction.
 	// Changing a plan is a catalog edit; existing monthly account snapshots stay
 	// fixed until the administrator explicitly changes that account's cost.
-	plan, err := store.SavePlan(ctx, 0, Plan{Platform: "openai", Name: "Cost plan", Price: 12345, Cost: 7000})
+	plan, err := store.SavePlan(ctx, 0, Plan{Platform: "openai", Name: "Cost plan", Price: 12345, Cost: 7000}, nil)
 	require.NoError(t, err)
 	payer, err := store.SavePayer(ctx, 0, Payer{Name: "Cost payer"})
 	require.NoError(t, err)
@@ -296,7 +296,7 @@ func TestAccountPaymentPostgresConcurrencyAndFulfillment(t *testing.T) {
 	})
 	require.NoError(t, err)
 	plan.Cost = 9000
-	plan, err = store.SavePlan(ctx, plan.ID, plan)
+	plan, err = store.SavePlan(ctx, plan.ID, plan, nil)
 	require.NoError(t, err)
 	catalog, err := store.Catalog(ctx)
 	require.NoError(t, err)

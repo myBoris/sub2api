@@ -46,7 +46,7 @@ func balancePaymentTestDatabase(t *testing.T) (*sql.DB, *Store) {
 		CREATE TABLE payment_orders(id BIGINT PRIMARY KEY,user_id BIGINT NOT NULL,order_type TEXT NOT NULL,status TEXT NOT NULL,
 		amount NUMERIC(20,2) NOT NULL,paid_at TIMESTAMPTZ,expires_at TIMESTAMPTZ NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`)
 	require.NoError(t, err)
-	for _, name := range []string{"253_custom_account_billing.sql", "254_custom_billing_renewal_schedule.sql", "256_custom_account_payment_orders.sql", "257_custom_account_billing_access.sql", "258_custom_billing_cost.sql"} {
+	for _, name := range []string{"253_custom_account_billing.sql", "254_custom_billing_renewal_schedule.sql", "256_custom_account_payment_orders.sql", "257_custom_account_billing_access.sql", "258_custom_billing_cost.sql", "260_custom_billing_plan_enabled.sql"} {
 		migration, readErr := os.ReadFile(filepath.Join("..", "..", "migrations", name))
 		require.NoError(t, readErr)
 		_, err = db.Exec(string(migration))

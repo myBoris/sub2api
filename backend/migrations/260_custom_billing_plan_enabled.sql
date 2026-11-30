@@ -1,0 +1,2 @@
+ALTER TABLE custom_billing_plans
+    ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT TRUE;

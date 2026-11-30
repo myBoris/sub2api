@@ -70,7 +70,7 @@ func TestSubscriptionRequestUserPlanListRechecksDatabaseAndNeverSelectsCost(t *t
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT id FROM users WHERE id=\$1 AND deleted_at IS NULL AND status='active' AND role=\$2 FOR SHARE`).
 		WithArgs(int64(7), "user").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
-	mock.ExpectQuery(`SELECT id,platform,name,price_cents FROM custom_billing_plans ORDER BY platform,name,id`).
+	mock.ExpectQuery(`SELECT id,platform,name,price_cents FROM custom_billing_plans WHERE enabled ORDER BY platform,name,id`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "platform", "name", "price_cents"}).AddRow(5, "openai", "Plus", 12345))
 	mock.ExpectCommit()
 	router := gin.New()

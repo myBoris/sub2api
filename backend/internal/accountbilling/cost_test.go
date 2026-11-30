@@ -184,10 +184,11 @@ func TestPlanUpdateFromOlderClientKeepsCost(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
-	mock.ExpectQuery(`UPDATE custom_billing_plans SET platform=\$1,name=\$2,price_cents=\$3,cost_cents=COALESCE\(\$4,cost_cents\) WHERE id=\$5 RETURNING id,cost_cents`).
-		WithArgs("openai", "Plan", int64(12000), nil, int64(5)).WillReturnRows(sqlmock.NewRows([]string{"id", "cost_cents"}).AddRow(5, 7000))
-	plan, err := NewStore(db, "UTC").SavePlan(context.Background(), 5, Plan{Platform: "openai", Name: "Plan", Price: 12000}, false)
+	mock.ExpectQuery(`UPDATE custom_billing_plans SET platform=\$1,name=\$2,price_cents=\$3,cost_cents=COALESCE\(\$4,cost_cents\),enabled=COALESCE\(\$5,enabled\) WHERE id=\$6 RETURNING id,cost_cents,enabled`).
+		WithArgs("openai", "Plan", int64(12000), nil, nil, int64(5)).WillReturnRows(sqlmock.NewRows([]string{"id", "cost_cents", "enabled"}).AddRow(5, 7000, false))
+	plan, err := NewStore(db, "UTC").SavePlan(context.Background(), 5, Plan{Platform: "openai", Name: "Plan", Price: 12000}, nil, false)
 	require.NoError(t, err)
 	require.Equal(t, Money(7000), plan.Cost)
+	require.False(t, plan.Enabled)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

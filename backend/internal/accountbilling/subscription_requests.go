@@ -71,7 +71,7 @@ func (s *Store) SubscriptionPlans(ctx context.Context, userID int64) ([]Subscrip
 	if err = lockSubscriptionActor(ctx, tx, userID, "user", false); err != nil {
 		return result, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,platform,name,price_cents FROM custom_billing_plans ORDER BY platform,name,id`)
+	rows, err := tx.QueryContext(ctx, `SELECT id,platform,name,price_cents FROM custom_billing_plans WHERE enabled ORDER BY platform,name,id`)
 	if err != nil {
 		return result, err
 	}
@@ -132,7 +132,7 @@ func (s *Store) UserSubscriptionRequests(ctx context.Context, userID int64) ([]S
 
 func subscriptionPlanSnapshot(ctx context.Context, tx *sql.Tx, planID int64) (Plan, error) {
 	var plan Plan
-	err := tx.QueryRowContext(ctx, `SELECT id,platform,name,price_cents,cost_cents FROM custom_billing_plans WHERE id=$1 FOR SHARE`, planID).
+	err := tx.QueryRowContext(ctx, `SELECT id,platform,name,price_cents,cost_cents FROM custom_billing_plans WHERE id=$1 AND enabled FOR SHARE`, planID).
 		Scan(&plan.ID, &plan.Platform, &plan.Name, &plan.Price, &plan.Cost)
 	return plan, databaseError(err)
 }

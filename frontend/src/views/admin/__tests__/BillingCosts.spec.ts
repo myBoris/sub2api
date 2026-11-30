@@ -49,7 +49,7 @@ let ledger: BillingAccountList
 beforeEach(() => {
   vi.resetAllMocks()
   catalog = {
-    plans: [{ id: 5, platform: 'OpenAI', name: 'Plus', price: 150, cost: 75.5 }],
+    plans: [{ id: 5, platform: 'OpenAI', name: 'Plus', price: 150, cost: 75.5, enabled: true }],
     payers: [{ id: 7, name: '代付甲' }],
   }
   ledger = {
@@ -188,7 +188,7 @@ describe('billing costs', () => {
     await inputs[3]!.setValue('98.25')
     await form.trigger('submit')
     await flushPromises()
-    expect(mocks.createPlan).toHaveBeenCalledWith({ platform: 'Claude', name: 'Pro', price: 150, cost: 98.25 })
+    expect(mocks.createPlan).toHaveBeenCalledWith({ platform: 'Claude', name: 'Pro', price: 150, cost: 98.25, enabled: true })
   })
 
   it('preserves an existing plan cost when editing and permits a zero cost', async () => {
