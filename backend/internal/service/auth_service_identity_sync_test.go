@@ -121,6 +121,11 @@ CREATE TABLE IF NOT EXISTS user_provider_default_grants (
 	drv := entsql.OpenDB(dialect.SQLite, db)
 	client := enttest.NewClient(t, enttest.WithOptions(dbent.Driver(drv)))
 	t.Cleanup(func() { _ = client.Close() })
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS custom_user_groups (
+		group_id INTEGER PRIMARY KEY REFERENCES groups(id) ON DELETE CASCADE,
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE
+	)`)
+	require.NoError(t, err)
 
 	repo := repository.NewUserRepository(client, db)
 	cfg := &config.Config{
@@ -168,6 +173,28 @@ func TestAuthServiceRegisterDualWritesEmailIdentity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, user.ID, identity.UserID)
 	require.NotNil(t, identity.VerifiedAt)
+
+	groups, err := client.Group.Query().All(ctx)
+	require.NoError(t, err)
+	require.Len(t, groups, 1)
+	require.Equal(t, "group_user", groups[0].Name)
+	rows, err := client.QueryContext(ctx, "SELECT user_id FROM custom_user_groups WHERE group_id = $1", groups[0].ID)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	require.True(t, rows.Next())
+	var ownerID int64
+	require.NoError(t, rows.Scan(&ownerID))
+	require.Equal(t, user.ID, ownerID)
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+
+	_, otherUser, err := svc.Register(ctx, "user@other.example", "password")
+	require.NoError(t, err)
+	require.NotEqual(t, user.ID, otherUser.ID)
+	groups, err = client.Group.Query().All(ctx)
+	require.NoError(t, err)
+	require.Len(t, groups, 2)
+	require.ElementsMatch(t, []string{"group_user", "group_user_2"}, []string{groups[0].Name, groups[1].Name})
 }
 
 func TestAuthServiceLoginDefersLastLoginTouchUntilRecordSuccessfulLogin(t *testing.T) {

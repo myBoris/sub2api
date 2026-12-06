@@ -188,7 +188,7 @@ func (s *SchedulerSnapshotService) liveGatewayAccountGroups(ctx context.Context,
 // Sticky selection already checks an account's group IDs. Replace only this
 // request's cached membership so it cannot authorize through stale Redis data.
 func (s *SchedulerSnapshotService) refreshOwnedGatewayAccountGroups(ctx context.Context, account *Account) (*Account, error) {
-	if _, scoped := ownership.GroupUserID(ctx); !scoped || s.isRunModeSimple() || account == nil {
+	if _, scoped := ownership.GroupUserID(ctx); !scoped || s.cfg.UsesSharedSimpleModePool() || account == nil {
 		return account, nil
 	}
 	groups, err := s.liveGatewayAccountGroups(ctx, []int64{account.ID})
@@ -220,5 +220,5 @@ func ownedGatewayStickyAccountAllowed(ctx context.Context, groupID *int64, accou
 	if _, scoped := ownership.GroupUserID(ctx); !scoped || simple || groupID == nil || *groupID <= 0 {
 		return true
 	}
-	return openAIStickyAccountMatchesGroup(account, groupID)
+	return account != nil && account.matchesSchedulingGroup(groupID)
 }

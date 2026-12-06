@@ -393,7 +393,7 @@ func TestUserOwnedGatewayTransferRejectsStaleCacheWhenRefreshFails(t *testing.T)
 	require.Len(t, accounts, 1, "warm both membership and account caches before transfer")
 	account, err := svc.GetAccount(ctx, 7)
 	require.NoError(t, err)
-	require.True(t, openAIStickyAccountMatchesGroup(account, &oldGroup))
+	require.True(t, account.matchesSchedulingGroup(&oldGroup))
 
 	repo.groups[7] = []int64{newGroup}
 	cache.writeErr = errors.New("redis writes unavailable")
@@ -408,8 +408,8 @@ func TestUserOwnedGatewayTransferRejectsStaleCacheWhenRefreshFails(t *testing.T)
 	account, err = svc.GetAccount(ctx, 7)
 	require.NoError(t, err)
 	require.False(t, (&GatewayService{}).isAccountInGroup(account, &oldGroup), "Anthropic sticky checks receive live membership")
-	require.False(t, openAIStickyAccountMatchesGroup(account, &oldGroup), "OpenAI sticky checks receive live membership")
-	require.True(t, openAIStickyAccountMatchesGroup(account, &newGroup), "binding can move to the target or fallback group")
+	require.False(t, account.matchesSchedulingGroup(&oldGroup), "OpenAI sticky checks receive live membership")
+	require.True(t, account.matchesSchedulingGroup(&newGroup), "binding can move to the target or fallback group")
 	gemini := &GeminiMessagesCompatService{schedulerSnapshot: svc, cache: &ownedGatewayStickyCache{}}
 	require.Nil(t, gemini.tryStickySessionHit(ctx, &oldGroup, "session", "key", "model", nil, PlatformGemini, false),
 		"Gemini sticky hits also require the live group binding")
