@@ -76,6 +76,9 @@ beforeEach(() => {
       paid_total_amount: 90,
       paid_total_cost: 65,
       paid_profit: 25,
+      projected_total_amount: 90,
+      projected_total_cost: 65,
+      projected_profit: 25,
       unpaid_count: 0,
       due_soon_count: 0,
       payers: [{ payer_id: 7, payer_name: '代付甲', total: 65 }],
@@ -107,12 +110,86 @@ describe('billing costs', () => {
       .toEqual(['1', '¥90.00', '¥65.00', '¥25.00'])
     expect(wrapper.text()).toContain('代付成本')
     expect(wrapper.get('[data-testid="payer-cost-summary"]').text()).toContain('¥65.00')
+    expect(wrapper.find('[data-testid="projected-summary"]').exists()).toBe(false)
     await wrapper.get('[aria-label="按支付状态筛选"]').setValue('unpaid')
     expect(wrapper.get('tbody').text()).toContain('没有匹配的账号')
     expect(summary.findAll('dd').map(value => value.text()))
       .toEqual(['1', '¥90.00', '¥65.00', '¥25.00'])
     expect(wrapper.text()).not.toContain('同步仅添加尚未登记的账号')
     expect(wrapper.text()).not.toContain('API 按实际有效截止日期判断')
+  })
+
+  it('shows projections only for the current month with unpaid accounts and refreshes the selected history', async () => {
+    Object.assign(ledger.summary, {
+      unpaid_count: 1,
+      projected_total_amount: 120,
+      projected_total_cost: 135.25,
+      projected_profit: -15.25,
+    })
+    const october = {
+      month: '2026-10',
+      items: [{ ...ledger.items[0]!, price: 80, cost: 50, payer_id: 9, payer_name: '历史代付者' }],
+      summary: {
+        ...ledger.summary,
+        paid_total_amount: 80,
+        paid_total_cost: 50,
+        paid_profit: 30,
+        payers: [{ payer_id: 9, payer_name: '历史代付者', total: 50 }],
+      },
+    }
+    mocks.listBillingAccounts.mockImplementation(async (filters) => filters?.month ? october : ledger)
+    wrapper = mountView(AccountBillingView)
+    await flushPromises()
+
+    const month = wrapper.get<HTMLInputElement>('input[type="month"]')
+    const projected = wrapper.get('[data-testid="projected-summary"]').findAll('dd')
+    expect(month.element.value).toBe('2026-11')
+    expect(month.element.max).toBe('2026-11')
+    expect(projected.map(value => value.text())).toEqual(['¥120.00', '¥135.25', '¥-15.25'])
+    expect(projected[2]!.classes()).toContain('text-red-600')
+    expect(mocks.listBillingAccounts).toHaveBeenLastCalledWith()
+
+    await month.setValue('2026-10')
+    await flushPromises()
+    expect(mocks.listBillingAccounts).toHaveBeenLastCalledWith({ month: '2026-10' })
+    expect(wrapper.get('[data-testid="paid-summary"]').findAll('dd').map(value => value.text()))
+      .toEqual(['1', '¥80.00', '¥50.00', '¥30.00'])
+    expect(wrapper.get('tbody').text()).toContain('¥50.00')
+    expect(wrapper.get('[aria-label="按代付者筛选"]').text()).toContain('历史代付者')
+    expect(wrapper.find('[data-testid="projected-summary"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('3 天内到期')
+    expect(wrapper.get('tbody').text()).not.toContain('编辑')
+
+    await click('刷新')
+    await flushPromises()
+    expect(mocks.listBillingAccounts).toHaveBeenLastCalledWith({ month: '2026-10' })
+    await click('支付记录')
+    const historyMonth = wrapper.get<HTMLInputElement>('form input[type="month"]')
+    expect(historyMonth.element.value).toBe('2026-10')
+    expect(historyMonth.element.max).toBe('2026-11')
+
+    await click('返回本月')
+    await flushPromises()
+    expect(mocks.listBillingAccounts).toHaveBeenLastCalledWith()
+    expect(month.element.value).toBe('2026-11')
+    expect(wrapper.find('[data-testid="projected-summary"]').exists()).toBe(true)
+  })
+
+  it('shows a historical empty state and rejects a future month', async () => {
+    mocks.listBillingAccounts.mockResolvedValueOnce(ledger).mockResolvedValueOnce({
+      month: '2026-09', items: [], summary: { ...ledger.summary, payers: [] },
+    })
+    wrapper = mountView(AccountBillingView)
+    await flushPromises()
+    const month = wrapper.get<HTMLInputElement>('input[type="month"]')
+    await month.setValue('2026-12')
+    expect(mocks.listBillingAccounts).toHaveBeenCalledTimes(1)
+    expect(mocks.showError).toHaveBeenCalled()
+    expect(month.element.value).toBe('2026-11')
+
+    await month.setValue('2026-09')
+    await flushPromises()
+    expect(wrapper.get('tbody').text()).toContain('该月份暂无账单记录')
   })
 
   it('shows negative profit and zero totals without clamping them', async () => {

@@ -88,6 +88,59 @@ func TestListRejectsFutureMonthBeforeAccessingDatabase(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestListSummarizesSelectedMonthUsingHistoricalPayers(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	store := NewStore(db, "UTC")
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	priorMonth := now.AddDate(0, -1, 0)
+	store.now = func() time.Time { return now }
+	mock.ExpectBegin()
+	mock.ExpectQuery(`(?s)SELECT b.account_id.*ORDER BY b.account_id FOR UPDATE OF b`).
+		WillReturnRows(sqlmock.NewRows([]string{"account_id", "name", "platform", "renewal_date", "plan_id", "plan_name", "price_cents", "payer_id", "payer_name", "history", "created_at", "cost_cents"}).
+			AddRow(11, "Paid account", "openai", now, nil, "", 11000, 7, "Renamed payer", `[
+				{"month":"2026-12","status":"unpaid","amount":110,"cost":55,"payer_id":7,"payer_name":"Renamed payer"},
+				{"month":"2026-11","status":"paid","amount":90,"cost":40,"payer_id":7,"payer_name":"Previous payer name"}
+			]`, priorMonth, 5500).
+			AddRow(12, "Unpaid account", "openai", nil, nil, "", 6000, 8, "New payer", `[
+				{"month":"2026-12","status":"paid","amount":60,"cost":30,"payer_id":8,"payer_name":"New payer"},
+				{"month":"2026-11","status":"unpaid","amount":50,"cost":20,"payer_id":7,"payer_name":"Previous payer name"}
+			]`, priorMonth, 3000).
+			AddRow(13, "Former payer account", "openai", nil, nil, "", 3000, nil, "", `[
+				{"month":"2026-12","status":"unpaid","amount":30,"cost":15},
+				{"month":"2026-11","status":"unpaid","amount":25,"cost":10,"payer_id":3,"payer_name":"Deleted payer"}
+			]`, priorMonth, 1500).
+			AddRow(14, "New account", "openai", nil, nil, "", 3000, 8, "New payer", `[
+				{"month":"2026-12","status":"unpaid","amount":30,"cost":15,"payer_id":8,"payer_name":"New payer"}
+			]`, now, 1500))
+	expectNoAccessRows(mock, "{11,12,13,14}")
+	mock.ExpectCommit()
+
+	list, err := store.List(context.Background(), "2026-11")
+	require.NoError(t, err)
+	require.Equal(t, "2026-11", list.Month)
+	require.Len(t, list.Items, 3)
+	require.Equal(t, "Previous payer name", list.Items[0].PayerName)
+	require.Equal(t, Money(9000), list.Items[0].Price)
+	require.Equal(t, Money(4000), list.Items[0].Cost)
+	require.Equal(t, Summary{
+		PaidCount:            1,
+		PaidTotalAmount:      9000,
+		PaidTotalCost:        4000,
+		PaidProfit:           5000,
+		UnpaidCount:          2,
+		ProjectedTotalAmount: 16500,
+		ProjectedTotalCost:   7000,
+		ProjectedProfit:      9500,
+		Payers: []PayerTotal{
+			{PayerID: billingTestInt(7), PayerName: "Previous payer name", Total: 6000},
+			{PayerID: billingTestInt(3), PayerName: "Deleted payer", Total: 1000},
+		},
+	}, list.Summary)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestUserSummaryRejectsMissingUserBeforeAnyDatabaseQuery(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)

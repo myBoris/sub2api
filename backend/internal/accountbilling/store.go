@@ -218,11 +218,12 @@ func refreshHistory(ctx context.Context, tx *sql.Tx, accounts []Account, now tim
 // statuses. Rows are locked so edits and concurrent rollover cannot lose history.
 func (s *Store) List(ctx context.Context, month string) (AccountList, error) {
 	now := s.Now()
+	currentMonth := now.Format("2006-01")
 	if month == "" {
-		month = now.Format("2006-01")
+		month = currentMonth
 	}
 	result := AccountList{Month: month, Items: []Account{}}
-	if !ValidMonth(month) || month > now.Format("2006-01") {
+	if !ValidMonth(month) || month > currentMonth {
 		return result, ErrInvalid
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -248,17 +249,21 @@ func (s *Store) List(ctx context.Context, month string) (AccountList, error) {
 		if !ok {
 			continue
 		}
-		applyHistory(&a, h, month == now.Format("2006-01"))
+		applyHistory(&a, h, month == currentMonth)
 		result.Items = append(result.Items, a)
 	}
 	if err = tx.Commit(); err != nil {
 		return result, err
 	}
+	if month != currentMonth {
+		result.Summary = summarize(result.Items, nil, nil)
+		return result, nil
+	}
 	catalog, err := s.Catalog(ctx)
 	if err != nil {
 		return result, err
 	}
-	result.Summary = summarize(result.Items, now, catalog.Payers)
+	result.Summary = summarize(result.Items, &now, catalog.Payers)
 	return result, nil
 }
 

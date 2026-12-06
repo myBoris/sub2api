@@ -381,10 +381,6 @@ func TestListImmediatelyProjectsDatesAndPreservesSelectedMonthPaymentSnapshots(t
 		WithArgs("2027-02-28", int64(11)).WillReturnResult(sqlmock.NewResult(0, 1))
 	expectNoAccessRows(mock, "{11}")
 	mock.ExpectCommit()
-	mock.ExpectQuery(`SELECT id,platform,name,price_cents,cost_cents,enabled FROM custom_billing_plans`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "platform", "name", "price_cents", "cost_cents", "enabled"}))
-	mock.ExpectQuery(`SELECT id,name FROM custom_billing_payers`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name"}))
 	list, err := store.List(context.Background(), "2027-01")
 	require.NoError(t, err)
 	require.Len(t, list.Items, 1)

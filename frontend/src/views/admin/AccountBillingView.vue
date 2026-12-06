@@ -2,18 +2,36 @@
   <AppLayout>
     <div class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 class="text-xl font-semibold">账号支付状态</h1>
-          <p class="mt-1 text-sm text-gray-500">
-            {{ data?.month || '本月' }}
-          </p>
-        </div>
-        <div class="flex gap-2">
-          <button class="btn btn-secondary" :disabled="loading" @click="load">
-            刷新</button
-          ><button
+        <h1 class="text-xl font-semibold">账号支付状态</h1>
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="flex items-center gap-2 text-sm">
+            <span class="whitespace-nowrap">账单月份</span>
+            <input
+              type="month"
+              class="input w-44"
+              placeholder="YYYY-MM"
+              :value="selectedMonth || currentMonth"
+              :min="firstBillingMonth"
+              :max="currentMonth"
+              :disabled="busy || !currentMonth"
+              @change="changeMonth"
+            />
+          </label>
+          <button
+            v-if="selectedMonth"
+            class="btn btn-secondary"
+            :disabled="busy"
+            @click="selectMonth('')"
+          >
+            返回本月
+          </button>
+          <button class="btn btn-secondary" :disabled="busy" @click="load">
+            刷新
+          </button>
+          <button
+            v-if="!selectedMonth"
             class="btn btn-primary"
-            :disabled="syncing || loading"
+            :disabled="busy"
             @click="sync"
           >
             {{ syncing ? '同步中…' : '同步账号' }}
@@ -27,7 +45,11 @@
       >
         {{ error }}
       </div>
-      <section v-if="data" class="card overflow-hidden" aria-label="当月账单统计">
+      <section
+        v-if="data"
+        class="card overflow-hidden"
+        :aria-label="`${data.month} 账单统计`"
+      >
         <div class="grid grid-cols-2 gap-x-4 gap-y-3 p-4 sm:grid-cols-3 xl:grid-cols-6">
           <dl class="contents" data-testid="paid-summary">
             <div>
@@ -65,7 +87,7 @@
                 {{ data.summary.unpaid_count }}
               </dd>
             </div>
-            <div>
+            <div v-if="!selectedMonth">
               <dt class="text-xs text-gray-500">3 天内到期</dt>
               <dd class="mt-1 text-lg font-semibold tabular-nums text-primary-600">
                 {{ data.summary.due_soon_count }}
@@ -73,6 +95,33 @@
             </div>
           </dl>
         </div>
+        <dl
+          v-if="!selectedMonth && data.summary.unpaid_count > 0"
+          class="grid grid-cols-3 gap-x-4 border-t border-gray-100 p-4 dark:border-dark-700"
+          data-testid="projected-summary"
+        >
+          <div>
+            <dt class="text-xs text-gray-500">预计总金额</dt>
+            <dd class="mt-1 break-all text-lg font-semibold tabular-nums">
+              ¥{{ money(data.summary.projected_total_amount) }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500">预计总成本</dt>
+            <dd class="mt-1 break-all text-lg font-semibold tabular-nums">
+              ¥{{ money(data.summary.projected_total_cost) }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500">预计利润</dt>
+            <dd
+              class="mt-1 break-all text-lg font-semibold tabular-nums"
+              :class="data.summary.projected_profit < 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600'"
+            >
+              ¥{{ money(data.summary.projected_profit) }}
+            </dd>
+          </div>
+        </dl>
         <div class="flex items-start gap-3 border-t border-gray-100 px-4 py-2.5 dark:border-dark-700">
           <h2 class="shrink-0 py-1 text-xs text-gray-500">代付成本</h2>
           <div class="flex min-w-0 flex-wrap items-center gap-2">
@@ -100,7 +149,7 @@
           <input
             v-model="search"
             class="input sm:max-w-xs"
-            placeholder="搜索账号名称、平台或套餐"
+            :placeholder="selectedMonth ? '搜索账号名称' : '搜索账号名称、平台或套餐'"
             aria-label="搜索账号"
           />
           <select
@@ -111,7 +160,7 @@
             <option value="">全部代付者</option>
             <option value="none">未指定代付者</option>
             <option
-              v-for="payer in catalog.payers"
+              v-for="payer in payerOptions"
               :key="payer.id"
               :value="String(payer.id)"
             >
@@ -124,10 +173,10 @@
             aria-label="按支付状态筛选"
           >
             <option value="">全部支付状态</option>
-            <option value="paid">当月已支付</option>
-            <option value="unpaid">当月未支付</option>
+            <option value="paid">已支付</option>
+            <option value="unpaid">未支付</option>
           </select>
-          <span class="self-center text-sm text-gray-500"
+          <span v-if="data && !loading" class="self-center text-sm text-gray-500"
             >共 {{ filteredAccounts.length }} 个账号</span
           >
         </div>
@@ -136,8 +185,8 @@
             <thead>
               <tr>
                 <th>账号名称</th>
-                <th>续费时间</th>
-                <th>AI 平台 / 套餐</th>
+                <th v-if="!selectedMonth">续费时间</th>
+                <th v-if="!selectedMonth">AI 平台 / 套餐</th>
                 <th>售价（人民币）</th>
                 <th>成本（人民币）</th>
                 <th>订阅代付者</th>
@@ -148,14 +197,14 @@
             <tbody>
               <tr v-if="loading">
                 <td
-                  colspan="8"
+                  :colspan="selectedMonth ? 6 : 8"
                   class="py-10 text-center text-gray-500"
                   role="status"
                 >
                   正在加载…
                 </td>
               </tr>
-              <template v-else
+              <template v-else-if="data"
                 ><tr
                   v-for="account in visibleAccounts"
                   :key="account.account_id"
@@ -163,7 +212,7 @@
                   <td class="max-w-xs break-words font-medium">
                     {{ account.account_name }}
                   </td>
-                  <td class="whitespace-nowrap">
+                  <td v-if="!selectedMonth" class="whitespace-nowrap">
                     {{ account.renewal_date?.slice(0, 10) || '未设置' }}
                     <p
                       v-if="account.valid_through"
@@ -177,7 +226,7 @@
                       未设置 API 有效期
                     </p>
                   </td>
-                  <td>
+                  <td v-if="!selectedMonth">
                     {{ account.platform || '未设置' }} /
                     {{ account.plan_name || '未选择套餐' }}
                   </td>
@@ -194,16 +243,20 @@
                       "
                       >{{
                         account.payment_status === 'paid'
-                          ? '当月已支付'
-                          : '当月未支付'
+                          ? '已支付' : '未支付'
                       }}</span
                     >
                   </td>
                   <td>
                     <div class="flex whitespace-nowrap gap-4">
-                      <button class="text-primary-600" @click="edit(account)">
-                        编辑</button
-                      ><button
+                      <button
+                        v-if="!selectedMonth"
+                        class="text-primary-600"
+                        @click="edit(account)"
+                      >
+                        编辑
+                      </button>
+                      <button
                         class="text-primary-600"
                         @click="showHistory(account)"
                       >
@@ -213,11 +266,16 @@
                   </td>
                 </tr>
                 <tr v-if="!filteredAccounts.length">
-                  <td colspan="8" class="py-12 text-center text-gray-500">
+                  <td
+                    :colspan="selectedMonth ? 6 : 8"
+                    class="py-12 text-center text-gray-500"
+                  >
                     {{
-                      data?.items.length
+                      data.items.length
                         ? '没有匹配的账号'
-                        : '暂无支付账号，请先同步账号'
+                        : selectedMonth
+                          ? '该月份暂无账单记录'
+                          : '暂无支付账号，请先同步账号'
                     }}
                   </td>
                 </tr></template
@@ -391,7 +449,7 @@
             >年月<input
               v-model="historyForm.month"
               type="month"
-              :max="data?.month"
+              :max="currentMonth"
               required
               class="input mt-2"
               @change="applyHistoryMonth" /></label
@@ -448,11 +506,15 @@ import {
   type BillingCatalog,
 } from '@/api/accountBilling'
 const app = useAppStore()
+const firstBillingMonth = '2000-01'
 const data = ref<BillingAccountList | null>(null)
+const currentMonth = ref('')
+const selectedMonth = ref('')
 const catalog = ref<BillingCatalog>({ plans: [], payers: [] })
 const loading = ref(false)
 const syncing = ref(false)
 const saving = ref(false)
+const busy = computed(() => loading.value || syncing.value || saving.value)
 const error = ref('')
 const search = ref('')
 const payerFilter = ref('')
@@ -479,11 +541,17 @@ const historyForm = reactive({
 const money = (value: number) => Number(value).toFixed(2)
 const message = (err: unknown) =>
   (err as { message?: string })?.message || '操作失败，请重试'
+const payerOptions = computed(() => {
+  if (!selectedMonth.value) return catalog.value.payers
+  return (data.value?.summary.payers ?? []).flatMap((payer) =>
+    payer.payer_id === null ? [] : [{ id: payer.payer_id, name: payer.payer_name }],
+  )
+})
 const filteredAccounts = computed(() =>
   (data.value?.items ?? []).filter(
     (a) =>
       (!search.value.trim() ||
-        `${a.account_name} ${a.platform} ${a.plan_name ?? ''}`
+        (selectedMonth.value ? a.account_name : `${a.account_name} ${a.platform} ${a.plan_name ?? ''}`)
           .toLowerCase()
           .includes(search.value.trim().toLowerCase())) &&
       (!payerFilter.value ||
@@ -510,16 +578,41 @@ const sortedHistory = computed(() =>
 watch([search, payerFilter, statusFilter], () => {
   page.value = 1
 })
+function changeMonth(event: Event) {
+  const input = event.target as HTMLInputElement
+  const month = input.value
+  if (month && (
+    !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < firstBillingMonth || month > currentMonth.value
+  )) {
+    app.showError(`请选择 ${firstBillingMonth} 至 ${currentMonth.value} 之间的月份`)
+    input.value = selectedMonth.value || currentMonth.value
+    return
+  }
+  if (!month) input.value = currentMonth.value
+  selectMonth(month === currentMonth.value ? '' : month)
+}
+function selectMonth(month: string) {
+  if (busy.value || month === selectedMonth.value) return
+  if (Boolean(month) !== Boolean(selectedMonth.value)) search.value = ''
+  selectedMonth.value = month
+  payerFilter.value = ''
+  page.value = 1
+  data.value = null
+  void load()
+}
 async function load() {
+  if (loading.value) return
+  const month = selectedMonth.value
   loading.value = true
   error.value = ''
   try {
     const [accounts, options] = await Promise.all([
-      listBillingAccounts(),
-      getCatalog(),
+      month ? listBillingAccounts({ month }) : listBillingAccounts(),
+      month ? null : getCatalog(),
     ])
+    if (!month) currentMonth.value = accounts.month
     data.value = accounts
-    catalog.value = options
+    if (options) catalog.value = options
     page.value = Math.min(page.value, pageCount.value)
     if (historyAccount.value)
       historyAccount.value =
@@ -597,11 +690,12 @@ function showHistory(account: BillingAccount) {
 function applyHistoryMonth() {
   const account = historyAccount.value
   if (!account) return
-  const current = account.history.find(entry => entry.month === historyForm.month)
+  const record = account.history.find(entry => entry.month === historyForm.month)
+    ?? account.history.find(entry => entry.month === currentMonth.value)
   Object.assign(historyForm, {
-    status: current?.status ?? account.payment_status,
-    amount: current?.amount ?? account.price,
-    cost: current?.cost ?? account.cost,
+    status: record?.status ?? account.payment_status,
+    amount: record?.amount ?? account.price,
+    cost: record?.cost ?? account.cost,
   })
 }
 async function saveHistory() {

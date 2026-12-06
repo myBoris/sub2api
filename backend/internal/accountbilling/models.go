@@ -109,13 +109,16 @@ type PayerTotal struct {
 }
 
 type Summary struct {
-	PaidCount       int          `json:"paid_count"`
-	UnpaidCount     int          `json:"unpaid_count"`
-	DueSoonCount    int          `json:"due_soon_count"`
-	PaidTotalAmount Money        `json:"paid_total_amount"`
-	PaidTotalCost   Money        `json:"paid_total_cost"`
-	PaidProfit      Money        `json:"paid_profit"`
-	Payers          []PayerTotal `json:"payers"`
+	PaidCount            int          `json:"paid_count"`
+	UnpaidCount          int          `json:"unpaid_count"`
+	DueSoonCount         int          `json:"due_soon_count"`
+	PaidTotalAmount      Money        `json:"paid_total_amount"`
+	PaidTotalCost        Money        `json:"paid_total_cost"`
+	PaidProfit           Money        `json:"paid_profit"`
+	ProjectedTotalAmount Money        `json:"projected_total_amount"`
+	ProjectedTotalCost   Money        `json:"projected_total_cost"`
+	ProjectedProfit      Money        `json:"projected_profit"`
+	Payers               []PayerTotal `json:"payers"`
 }
 
 type AccountList struct {
@@ -227,10 +230,13 @@ func historyJSON(history []History) ([]byte, error) {
 	return json.Marshal(history)
 }
 
-func summarize(accounts []Account, now time.Time, payers []Payer) Summary {
+// A nil due date reference and catalog summarize a historical month from its snapshots.
+func summarize(accounts []Account, now *time.Time, payers []Payer) Summary {
 	s := Summary{Payers: make([]PayerTotal, 0, len(payers)+1)}
 	totals := make(map[int64]Money)
 	for _, a := range accounts {
+		s.ProjectedTotalAmount += a.Price
+		s.ProjectedTotalCost += a.Cost
 		if a.PaymentStatus == "paid" {
 			s.PaidCount++
 			s.PaidTotalAmount += a.Price
@@ -238,7 +244,7 @@ func summarize(accounts []Account, now time.Time, payers []Payer) Summary {
 		} else {
 			s.UnpaidCount++
 		}
-		if a.RenewalDate != nil && *a.RenewalDate >= now.Format("2006-01-02") && *a.RenewalDate <= now.AddDate(0, 0, 3).Format("2006-01-02") {
+		if now != nil && a.RenewalDate != nil && *a.RenewalDate >= now.Format("2006-01-02") && *a.RenewalDate <= now.AddDate(0, 0, 3).Format("2006-01-02") {
 			s.DueSoonCount++
 		}
 		id := int64(0)
@@ -248,6 +254,7 @@ func summarize(accounts []Account, now time.Time, payers []Payer) Summary {
 		totals[id] += a.Cost
 	}
 	s.PaidProfit = s.PaidTotalAmount - s.PaidTotalCost
+	s.ProjectedProfit = s.ProjectedTotalAmount - s.ProjectedTotalCost
 	for _, payer := range payers {
 		id := payer.ID
 		s.Payers = append(s.Payers, PayerTotal{PayerID: &id, PayerName: payer.Name, Total: totals[id]})
@@ -257,17 +264,16 @@ func summarize(accounts []Account, now time.Time, payers []Payer) Summary {
 		s.Payers = append(s.Payers, PayerTotal{PayerName: "未分配", Total: total})
 		delete(totals, 0)
 	}
-	// A deleted or renamed payer can still exist in historical snapshots.
-	for id, total := range totals {
-		payerID := id
-		name := ""
-		for _, a := range accounts {
-			if a.PayerID != nil && *a.PayerID == id {
-				name = a.PayerName
-				break
-			}
+	// Use the first snapshot for each remaining payer in ledger order.
+	for _, a := range accounts {
+		if a.PayerID == nil {
+			continue
 		}
-		s.Payers = append(s.Payers, PayerTotal{PayerID: &payerID, PayerName: name, Total: total})
+		id := *a.PayerID
+		if total, ok := totals[id]; ok {
+			s.Payers = append(s.Payers, PayerTotal{PayerID: a.PayerID, PayerName: a.PayerName, Total: total})
+			delete(totals, id)
+		}
 	}
 	return s
 }

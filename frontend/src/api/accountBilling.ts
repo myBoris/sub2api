@@ -53,6 +53,9 @@ export interface BillingAccountList {
     paid_total_amount: number
     paid_total_cost: number
     paid_profit: number
+    projected_total_amount: number
+    projected_total_cost: number
+    projected_profit: number
     unpaid_count: number
     due_soon_count: number
     payers: Array<{

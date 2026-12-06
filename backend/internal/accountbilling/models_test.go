@@ -123,7 +123,7 @@ func TestSummaryCountsThreeDaysAcrossMonthEndAndRetainsZeroPayers(t *testing.T) 
 		{PaymentStatus: "unpaid", Price: 70, Cost: 23, RenewalDate: nil},
 		{PaymentStatus: "unpaid", Price: 5, Cost: 2, PayerID: billingTestInt(9), PayerName: "Historical payer", RenewalDate: billingTestDate("2026-12-01")},
 	}
-	summary := summarize(accounts, now, []Payer{{ID: 1, Name: "Assigned"}, {ID: 2, Name: "No accounts"}})
+	summary := summarize(accounts, &now, []Payer{{ID: 1, Name: "Assigned"}, {ID: 2, Name: "No accounts"}})
 	require.Equal(t, 2, summary.PaidCount)
 	require.Equal(t, 4, summary.UnpaidCount)
 	require.Equal(t, 3, summary.DueSoonCount)

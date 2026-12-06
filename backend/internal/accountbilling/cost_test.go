@@ -21,18 +21,24 @@ func TestPaidFinancialSummaryUsesExactMonthlyCostsAndOnlyPaidRevenue(t *testing.
 		{PaymentStatus: "unpaid", Price: 90000, Cost: 70000, PayerID: billingTestInt(1)},
 		{PaymentStatus: "paid", Price: 0, Cost: 3},
 	}
-	summary := summarize(accounts, now, []Payer{{ID: 1, Name: "Payer"}, {ID: 2, Name: "Unused"}})
+	summary := summarize(accounts, &now, []Payer{{ID: 1, Name: "Payer"}, {ID: 2, Name: "Unused"}})
 	require.Equal(t, 3, summary.PaidCount)
 	require.Equal(t, 1, summary.UnpaidCount)
 	require.Equal(t, Money(30), summary.PaidTotalAmount)
 	require.Equal(t, Money(48), summary.PaidTotalCost)
 	require.Equal(t, Money(-18), summary.PaidProfit)
+	require.Equal(t, Money(90030), summary.ProjectedTotalAmount)
+	require.Equal(t, Money(70048), summary.ProjectedTotalCost)
+	require.Equal(t, Money(19982), summary.ProjectedProfit)
 	require.Equal(t, Money(70045), summary.Payers[0].Total, "payer costs include paid and unpaid subscriptions")
 	require.Zero(t, summary.Payers[1].Total)
 	require.Equal(t, Money(3), summary.Payers[2].Total)
 	raw, err := json.Marshal(summary)
 	require.NoError(t, err)
 	require.Contains(t, string(raw), `"paid_profit":-0.18`)
+	require.Contains(t, string(raw), `"projected_total_amount":900.30`)
+	require.Contains(t, string(raw), `"projected_total_cost":700.48`)
+	require.Contains(t, string(raw), `"projected_profit":199.82`)
 	for _, value := range []Money{-1, -101, Money(math.MinInt64)} {
 		raw, err = json.Marshal(value)
 		require.NoError(t, err)
