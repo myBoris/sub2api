@@ -167,9 +167,9 @@ func (r *userRepository) create(ctx context.Context, userIn *service.User, guard
 	if err := ensureEmailAuthIdentityWithClient(txCtx, txClient, created.ID, created.Email, "user_repo_create"); err != nil {
 		return err
 	}
-	if ownership.NeedsRegistrationGroup(txCtx) {
-		if err := createRegistrationGroup(txCtx, txClient, created.ID, created.Email); err != nil {
-			return fmt.Errorf("create registration group: %w", err)
+	if prefix, ok := ownership.RegistrationAPIKeyPrefix(txCtx); ok {
+		if err := createRegistrationResources(txCtx, txClient, created.ID, created.Email, prefix); err != nil {
+			return fmt.Errorf("create registration group and api key: %w", err)
 		}
 	}
 

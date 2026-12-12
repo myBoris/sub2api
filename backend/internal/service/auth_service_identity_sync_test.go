@@ -10,6 +10,7 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/ent/apikey"
 	"github.com/Wei-Shaw/sub2api/ent/authidentity"
 	"github.com/Wei-Shaw/sub2api/ent/enttest"
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -134,6 +135,7 @@ CREATE TABLE IF NOT EXISTS user_provider_default_grants (
 			ExpireHour: 1,
 		},
 		Default: config.DefaultConfig{
+			APIKeyPrefix:    "signup-",
 			UserBalance:     3.5,
 			UserConcurrency: 2,
 		},
@@ -152,7 +154,7 @@ func TestAuthServiceRegisterDualWritesEmailIdentity(t *testing.T) {
 	}, nil)
 	ctx := context.Background()
 
-	token, user, err := svc.Register(ctx, "user@example.com", "password")
+	token, user, err := svc.Register(ctx, "first.last@example.com", "password")
 	require.NoError(t, err)
 	require.NotEmpty(t, token)
 	require.NotNil(t, user)
@@ -167,7 +169,7 @@ func TestAuthServiceRegisterDualWritesEmailIdentity(t *testing.T) {
 		Where(
 			authidentity.ProviderTypeEQ("email"),
 			authidentity.ProviderKeyEQ("email"),
-			authidentity.ProviderSubjectEQ("user@example.com"),
+			authidentity.ProviderSubjectEQ("first.last@example.com"),
 		).
 		Only(ctx)
 	require.NoError(t, err)
@@ -177,7 +179,13 @@ func TestAuthServiceRegisterDualWritesEmailIdentity(t *testing.T) {
 	groups, err := client.Group.Query().All(ctx)
 	require.NoError(t, err)
 	require.Len(t, groups, 1)
-	require.Equal(t, "group_user", groups[0].Name)
+	require.Equal(t, "group_first_last_example_com", groups[0].Name)
+	key, err := client.APIKey.Query().Where(apikey.UserIDEQ(user.ID)).Only(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "key_first_last_example_com", key.Name)
+	require.Equal(t, &groups[0].ID, key.GroupID)
+	require.Equal(t, service.StatusActive, key.Status)
+	require.Regexp(t, "^signup-[0-9a-f]{64}$", key.Key)
 	rows, err := client.QueryContext(ctx, "SELECT user_id FROM custom_user_groups WHERE group_id = $1", groups[0].ID)
 	require.NoError(t, err)
 	defer func() { _ = rows.Close() }()
@@ -188,13 +196,35 @@ func TestAuthServiceRegisterDualWritesEmailIdentity(t *testing.T) {
 	require.NoError(t, rows.Err())
 	require.NoError(t, rows.Close())
 
-	_, otherUser, err := svc.Register(ctx, "user@other.example", "password")
+	_, otherUser, err := svc.Register(ctx, "first_last@example.com", "password")
 	require.NoError(t, err)
 	require.NotEqual(t, user.ID, otherUser.ID)
 	groups, err = client.Group.Query().All(ctx)
 	require.NoError(t, err)
 	require.Len(t, groups, 2)
-	require.ElementsMatch(t, []string{"group_user", "group_user_2"}, []string{groups[0].Name, groups[1].Name})
+	otherKey, err := client.APIKey.Query().Where(apikey.UserIDEQ(otherUser.ID)).Only(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "key_first_last_example_com_2", otherKey.Name)
+	require.NotEqual(t, key.Key, otherKey.Key)
+	otherGroup, err := otherKey.QueryGroup().Only(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "group_first_last_example_com_2", otherGroup.Name)
+}
+
+func TestAuthServiceRegisterRollsBackWhenAPIKeyCreationFails(t *testing.T) {
+	svc, _, client := newAuthServiceWithEnt(t, map[string]string{
+		service.SettingKeyRegistrationEnabled: "true",
+	}, nil)
+	ctx := context.Background()
+	_, err := client.ExecContext(ctx, `CREATE TRIGGER reject_signup_key BEFORE INSERT ON api_keys
+		BEGIN SELECT RAISE(ABORT, 'test key creation failure'); END`)
+	require.NoError(t, err)
+
+	_, _, err = svc.Register(ctx, "a@qq.com", "password")
+	require.ErrorIs(t, err, service.ErrServiceUnavailable)
+	require.Zero(t, client.User.Query().CountX(ctx))
+	require.Zero(t, client.Group.Query().CountX(ctx))
+	require.Zero(t, client.APIKey.Query().CountX(ctx))
 }
 
 func TestAuthServiceLoginDefersLastLoginTouchUntilRecordSuccessfulLogin(t *testing.T) {

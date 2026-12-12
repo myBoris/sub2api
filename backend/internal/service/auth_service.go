@@ -631,7 +631,7 @@ func (s *AuthService) LoginOrRegisterOAuth(ctx context.Context, email, username 
 				SignupSource: signupSource,
 			}
 
-			if err := s.userRepo.Create(ownership.WithRegistrationGroup(ctx), newUser); err != nil {
+			if err := s.userRepo.Create(s.registrationContext(ctx), newUser); err != nil {
 				if errors.Is(err, ErrEmailExists) {
 					// 并发场景：GetByEmail 与 Create 之间用户被创建。
 					user, err = s.userRepo.GetByEmail(ctx, email)
@@ -789,7 +789,7 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 				defer func() { _ = tx.Rollback() }()
 				txCtx := dbent.NewTxContext(ctx, tx)
 
-				if err := s.userRepo.Create(ownership.WithRegistrationGroup(txCtx), newUser); err != nil {
+				if err := s.userRepo.Create(s.registrationContext(txCtx), newUser); err != nil {
 					if errors.Is(err, ErrEmailExists) {
 						user, err = s.userRepo.GetByEmail(ctx, email)
 						if err != nil {
@@ -817,7 +817,7 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 					s.bindOAuthAffiliate(ctx, user.ID, affiliateCode)
 				}
 			} else {
-				if err := s.userRepo.Create(ownership.WithRegistrationGroup(ctx), newUser); err != nil {
+				if err := s.userRepo.Create(s.registrationContext(ctx), newUser); err != nil {
 					if errors.Is(err, ErrEmailExists) {
 						user, err = s.userRepo.GetByEmail(ctx, email)
 						if err != nil {
@@ -1271,11 +1271,19 @@ func (s *AuthService) validateRegistrationEmailQuota(ctx context.Context, email 
 	return nil
 }
 
+func (s *AuthService) registrationContext(ctx context.Context) context.Context {
+	var prefix string
+	if s.cfg != nil {
+		prefix = s.cfg.Default.APIKeyPrefix
+	}
+	return ownership.WithRegistration(ctx, prefix)
+}
+
 func (s *AuthService) createUserWithRegistrationEmailGuard(ctx context.Context, user *User) error {
-	ctx = ownership.WithRegistrationGroup(ctx)
 	if s == nil || s.userRepo == nil {
 		return ErrServiceUnavailable
 	}
+	ctx = s.registrationContext(ctx)
 	whitelist := []string{}
 	if s.settingService != nil {
 		whitelist = s.settingService.GetRegistrationEmailSuffixWhitelist(ctx)

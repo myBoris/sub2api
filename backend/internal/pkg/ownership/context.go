@@ -20,12 +20,14 @@ func UserID(ctx context.Context) (int64, bool) {
 	return id, ok && id > 0
 }
 
-type registrationGroupKey struct{}
+type registrationKey struct{}
 
-func WithRegistrationGroup(ctx context.Context) context.Context {
-	return context.WithValue(ctx, registrationGroupKey{}, true)
+func WithRegistration(ctx context.Context, apiKeyPrefix string) context.Context {
+	return context.WithValue(ctx, registrationKey{}, apiKeyPrefix)
 }
 
-func NeedsRegistrationGroup(ctx context.Context) bool {
-	return ctx.Value(registrationGroupKey{}) == true
+// RegistrationAPIKeyPrefix also reports whether this is a new user signup.
+func RegistrationAPIKeyPrefix(ctx context.Context) (string, bool) {
+	prefix, ok := ctx.Value(registrationKey{}).(string)
+	return prefix, ok
 }
