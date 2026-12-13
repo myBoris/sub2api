@@ -14,6 +14,7 @@ func registerAccountBillingAdminRoutes(admin *gin.RouterGroup, h *handler.Handle
 	billing.GET("/catalog", h.AccountBilling.Catalog)
 	billing.POST("/plans", h.AccountBilling.SavePlan)
 	billing.PUT("/plans/:id", h.AccountBilling.SavePlan)
+	billing.PATCH("/plans/:id/enabled", h.AccountBilling.SetPlanEnabled)
 	billing.DELETE("/plans/:id", h.AccountBilling.DeletePlan)
 	billing.POST("/payers", h.AccountBilling.SavePayer)
 	billing.PUT("/payers/:id", h.AccountBilling.SavePayer)

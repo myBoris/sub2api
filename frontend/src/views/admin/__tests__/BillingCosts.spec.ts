@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   updateBillingHistory: vi.fn(),
   createPlan: vi.fn(),
   updatePlan: vi.fn(),
+  setPlanEnabled: vi.fn(),
   showSuccess: vi.fn(),
   showError: vi.fn(),
 }))
@@ -273,6 +274,7 @@ describe('billing costs', () => {
     await flushPromises()
     await click('编辑')
     const form = wrapper.get('#billing-catalog-form')
+    expect(form.find('[role="switch"]').exists()).toBe(false)
     const cost = form.findAll('input[type="number"]')[1]!
     expect((cost.element as HTMLInputElement).value).toBe('75.5')
     await cost.setValue('-1')
@@ -281,6 +283,30 @@ describe('billing costs', () => {
     await cost.setValue('0')
     await form.trigger('submit')
     await flushPromises()
-    expect(mocks.updatePlan).toHaveBeenCalledWith(5, expect.objectContaining({ cost: 0, price: 150 }))
+    expect(mocks.updatePlan).toHaveBeenCalledWith(5, { platform: 'OpenAI', name: 'Plus', cost: 0, price: 150 })
+  })
+
+  it('switches plan availability from its row and keeps the saved state on failure', async () => {
+    const plan = catalog.plans[0]!
+    mocks.setPlanEnabled
+      .mockResolvedValueOnce({ ...plan, enabled: false })
+      .mockRejectedValueOnce(new Error('保存失败'))
+      .mockResolvedValueOnce({ ...plan, enabled: true })
+    wrapper = mountView(BillingCatalogView)
+    await flushPromises()
+    const toggle = wrapper.get('tbody [role="switch"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(mocks.setPlanEnabled).toHaveBeenLastCalledWith(5, false)
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(mocks.showError).toHaveBeenCalledWith('保存失败')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(mocks.setPlanEnabled).toHaveBeenLastCalledWith(5, true)
+    expect(toggle.attributes('aria-checked')).toBe('true')
   })
 })

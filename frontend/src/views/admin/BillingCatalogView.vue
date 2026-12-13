@@ -58,7 +58,15 @@
                   <td class="font-medium">{{ plan.name }}</td>
                   <td>¥{{ money(plan.price) }}</td>
                   <td>¥{{ money(plan.cost) }}</td>
-                  <td>{{ plan.enabled ? '已启用' : '已停用' }}</td>
+                  <td>
+                    <Toggle
+                      :model-value="plan.enabled"
+                      :aria-label="`${plan.platform} ${plan.name} 套餐启用状态`"
+                      :disabled="pendingPlanUpdates.has(plan.id)"
+                      class="align-middle disabled:cursor-wait disabled:opacity-60"
+                      @update:model-value="togglePlan(plan, $event)"
+                    />
+                  </td>
                   <td>
                     <div class="flex gap-4">
                       <button class="text-primary-600" @click="openPlan(plan)">
@@ -200,10 +208,6 @@
             step="0.01"
             class="input mt-2"
         /></label>
-        <div v-if="dialog === 'plan'" class="flex items-center justify-between text-sm">
-          <span id="billing-plan-enabled-label">启用套餐</span>
-          <Toggle v-model="form.enabled" aria-labelledby="billing-plan-enabled-label" :disabled="saving" />
-        </div>
       </form>
       <template #footer
         ><div class="flex justify-end gap-3">
@@ -260,6 +264,7 @@ import {
   getCatalog,
   createPlan,
   updatePlan,
+  setPlanEnabled,
   deletePlan,
   createPayer,
   updatePayer,
@@ -270,6 +275,7 @@ import {
 
 const app = useAppStore()
 const plans = ref<BillingPlan[]>([])
+const pendingPlanUpdates = reactive(new Map<number, Promise<BillingPlan>>())
 const payers = ref<BillingPayer[]>([])
 const loading = ref(false)
 const saving = ref(false)
@@ -283,7 +289,7 @@ const pendingDelete = ref<{
   id: number
   name: string
 } | null>(null)
-const form = reactive({ platform: '', name: '', price: 0, cost: 0, enabled: true })
+const form = reactive({ platform: '', name: '', price: 0, cost: 0 })
 const filteredPlans = computed(() =>
   plans.value.filter((p) =>
     `${p.platform} ${p.name}`
@@ -303,6 +309,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
+    await Promise.allSettled(pendingPlanUpdates.values())
     const data = await getCatalog()
     plans.value = data.plans
     payers.value = data.payers
@@ -312,6 +319,18 @@ async function load() {
     loading.value = false
   }
 }
+async function togglePlan(plan: BillingPlan, enabled: boolean) {
+  if (loading.value || pendingPlanUpdates.has(plan.id)) return
+  const update = setPlanEnabled(plan.id, enabled)
+  pendingPlanUpdates.set(plan.id, update)
+  try {
+    plan.enabled = (await update).enabled
+  } catch (err) {
+    app.showError(message(err))
+  } finally {
+    pendingPlanUpdates.delete(plan.id)
+  }
+}
 function openPlan(plan?: BillingPlan) {
   editingId.value = plan?.id ?? null
   Object.assign(form, {
@@ -319,7 +338,6 @@ function openPlan(plan?: BillingPlan) {
     name: plan?.name ?? '',
     price: plan?.price ?? 0,
     cost: plan?.cost ?? 0,
-    enabled: plan?.enabled ?? true,
   })
   dialog.value = 'plan'
 }
@@ -345,7 +363,7 @@ async function save() {
     if (dialog.value === 'plan') {
       const body = { ...form }
       if (editingId.value) await updatePlan(editingId.value, body)
-      else await createPlan(body)
+      else await createPlan({ ...body, enabled: true })
     } else {
       const body = { name: form.name }
       if (editingId.value) await updatePayer(editingId.value, body)

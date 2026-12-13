@@ -97,6 +97,14 @@ func (s *Store) SavePlan(ctx context.Context, id int64, p Plan, enabled *bool, c
 	return p, databaseError(err)
 }
 
+func (s *Store) SetPlanEnabled(ctx context.Context, id int64, enabled bool) (Plan, error) {
+	var p Plan
+	err := s.db.QueryRowContext(ctx, `UPDATE custom_billing_plans SET enabled=$2 WHERE id=$1
+		RETURNING id,platform,name,price_cents,cost_cents,enabled`, id, enabled).
+		Scan(&p.ID, &p.Platform, &p.Name, &p.Price, &p.Cost, &p.Enabled)
+	return p, databaseError(err)
+}
+
 func (s *Store) SavePayer(ctx context.Context, id int64, p Payer) (Payer, error) {
 	p.Name = strings.TrimSpace(p.Name)
 	if !validName(p.Name) {

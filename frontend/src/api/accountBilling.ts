@@ -106,9 +106,13 @@ export async function createPlan(
 
 export async function updatePlan(
   id: number,
-  plan: Omit<BillingPlan, 'id'>,
+  plan: Omit<BillingPlan, 'id' | 'enabled'> & { enabled?: boolean },
 ): Promise<BillingPlan> {
   return (await apiClient.put<BillingPlan>(`${base}/plans/${id}`, plan)).data
+}
+
+export async function setPlanEnabled(id: number, enabled: boolean): Promise<BillingPlan> {
+  return (await apiClient.patch<BillingPlan>(`${base}/plans/${id}/enabled`, { enabled })).data
 }
 
 export async function deletePlan(id: number): Promise<void> {

@@ -58,6 +58,29 @@ func TestAccountBillingAdminGuard(t *testing.T) {
 	}
 }
 
+func TestAccountBillingSetPlanEnabled(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	h := &AccountBillingHandler{store: accountbilling.NewStore(db, "UTC")}
+	router := gin.New()
+	router.PATCH("/plans/:id/enabled", h.SetPlanEnabled)
+	send := func(body string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPatch, "/plans/5/enabled", strings.NewReader(body)))
+		return recorder
+	}
+	require.Equal(t, http.StatusBadRequest, send(`{}`).Code)
+	mock.ExpectQuery(`UPDATE custom_billing_plans SET enabled=\$2 WHERE id=\$1 RETURNING`).
+		WithArgs(int64(5), false).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "platform", "name", "price_cents", "cost_cents", "enabled"}).
+			AddRow(5, "Claude", "Pro", 20000, 15000, false))
+	res := send(`{"enabled":false}`)
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	require.Contains(t, res.Body.String(), `"enabled":false`)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestAccountBillingSummaryRequiresOrdinaryAuthenticatedSession(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tt := range []struct {

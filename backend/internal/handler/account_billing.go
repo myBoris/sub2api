@@ -111,6 +111,26 @@ func (h *AccountBillingHandler) SavePlan(c *gin.Context) {
 	response.Success(c, p)
 }
 
+func (h *AccountBillingHandler) SetPlanEnabled(c *gin.Context) {
+	id, ok := billingID(c)
+	if !ok {
+		return
+	}
+	var request struct {
+		Enabled *bool `json:"enabled" binding:"required"`
+	}
+	if c.ShouldBindJSON(&request) != nil {
+		response.BadRequest(c, "请指定套餐的启用状态")
+		return
+	}
+	plan, err := h.store.SetPlanEnabled(c.Request.Context(), id, *request.Enabled)
+	if err != nil {
+		billingError(c, err)
+		return
+	}
+	response.Success(c, plan)
+}
+
 func (h *AccountBillingHandler) SavePayer(c *gin.Context) {
 	id := int64(0)
 	if c.Param("id") != "" {
