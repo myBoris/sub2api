@@ -429,6 +429,7 @@ export default {
       requestRefund: '申请退款',
     },
     result: {
+      title: '支付结果',
       success: '支付成功',
       accountSuccess: '账号续费成功',
       subscriptionSuccess: '订阅成功',

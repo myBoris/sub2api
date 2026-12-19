@@ -405,6 +405,7 @@ export default {
       requestRefund: 'Request Refund',
     },
     result: {
+      title: 'Payment result',
       success: 'Payment Successful',
       accountSuccess: 'Account renewal successful',
       subscriptionSuccess: 'Subscription Successful',
