@@ -568,6 +568,11 @@ func (s *AntigravityGatewayService) writeAntigravityCompatError(
 	errType string,
 	message string,
 ) error {
+	// 组合池从 OpenAI 委派链换号而来时，心跳可能已提交 SSE 响应头。
+	if gatewaySSEStarted(c) {
+		writeGatewayCCError(c, status, errType, message)
+		return errors.New(message)
+	}
 	MarkResponseCommitted(c)
 	c.JSON(status, gin.H{
 		"error": gin.H{
@@ -588,6 +593,7 @@ func (s *AntigravityGatewayService) writeMappedAntigravityCompatError(
 	body []byte,
 ) error {
 	MarkResponseCommitted(c)
+	MarkClaudeSafeguardErrorForAccount(c, account, upstreamStatus, body, nil)
 	message := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractAntigravityErrorMessage(body)))
 	setOpsUpstreamError(c, upstreamStatus, message, s.getUpstreamErrorDetail(body))
 	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
@@ -601,6 +607,10 @@ func (s *AntigravityGatewayService) writeMappedAntigravityCompatError(
 		Kind:               "http_error",
 		Message:            message,
 	})
+	if gatewaySSEStarted(c) {
+		writeGatewayCCError(c, mapUpstreamStatusCode(upstreamStatus), "upstream_error", getPassthroughOrDefault(message, "Upstream request failed"))
+		return fmt.Errorf("upstream error: %d %s", upstreamStatus, message)
+	}
 	c.JSON(mapUpstreamStatusCode(upstreamStatus), gin.H{
 		"error": gin.H{
 			"message": getPassthroughOrDefault(message, "Upstream request failed"),
@@ -622,6 +632,13 @@ func (s *AntigravityGatewayService) handleChatCompletionsNonStreamingFromAntigra
 	if err != nil {
 		return nil, s.mapAntigravityCompatCollectionError(c, err)
 	}
+	if isClaudeModelName(originalModel) {
+		var usage *ClaudeUsage
+		if result != nil {
+			usage = result.usage
+		}
+		MarkClaudeRefusalPayload(c, PlatformAntigravity, claudeResponse, usage)
+	}
 	var anthropicResponse apicompat.AnthropicResponse
 	if json.Unmarshal(claudeResponse, &anthropicResponse) != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
@@ -640,6 +657,13 @@ func (s *AntigravityGatewayService) handleResponsesNonStreamingFromAntigravity(
 	claudeResponse, result, err := s.collectClaudeStreamResponse(c, resp, startTime, originalModel)
 	if err != nil {
 		return nil, s.mapAntigravityCompatCollectionError(c, err)
+	}
+	if isClaudeModelName(originalModel) {
+		var usage *ClaudeUsage
+		if result != nil {
+			usage = result.usage
+		}
+		MarkClaudeRefusalPayload(c, PlatformAntigravity, claudeResponse, usage)
 	}
 	var anthropicResponse apicompat.AnthropicResponse
 	if json.Unmarshal(claudeResponse, &anthropicResponse) != nil {
