@@ -98,6 +98,10 @@ export default {
       "label": "消耗 OpenAI 重置次数恢复额度",
       "category": "OpenAI"
     },
+    "claude_dresets_dread": {
+      "label": "查询 Claude 剩余重置次数（不消耗）",
+      "category": "Claude"
+    },
     "openai_dreferrals_dread": {
       "label": "查询 OpenAI 邀请资格与次数",
       "category": "OpenAI"
@@ -196,6 +200,14 @@ export default {
     },
     "users_dread": {
       "label": "读取全站用户资料（含联系方式）",
+      "category": "用户"
+    },
+    "users_dcreate": {
+      "label": "按注册规则创建普通用户（默认额度和分组）",
+      "category": "用户"
+    },
+    "users_doidc_dbind_ucreated": {
+      "label": "仅为本密钥新建的普通用户绑定 CloakAI Keycloak 身份",
       "category": "用户"
     },
     "users_dbalance_dread": {

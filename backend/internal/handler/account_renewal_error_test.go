@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -40,8 +41,28 @@ func TestWriteAccountRenewalErrorLeavesOtherFailuresToOriginalHandler(t *testing
 	require.False(t, c.IsAborted())
 }
 
+func TestAccountRenewalErrorAfterPingUsesSingleStreamEvent(t *testing.T) {
+	writer := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(writer)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	c.Header("Content-Type", "text/event-stream")
+	c.Writer.Flush()
+
+	(&GatewayHandler{}).errorResponse(c, http.StatusPaymentRequired, service.AccountRenewalExpiredCode, service.AccountRenewalExpiredMessage)
+
+	require.Equal(t, http.StatusOK, writer.Code)
+	data, ok := strings.CutPrefix(writer.Body.String(), "event: error\ndata: ")
+	require.True(t, ok)
+	require.True(t, strings.HasSuffix(data, "\n\n"))
+	require.JSONEq(t, fmt.Sprintf(`{"type":"error","error":{"type":"billing_error","code":"ACCOUNT_RENEWAL_EXPIRED","message":%q}}`, service.AccountRenewalExpiredMessage), data)
+}
+
 func TestAccountRenewalClassificationWritesStableCode(t *testing.T) {
 	for _, render := range []func(*gin.Context){
+		func(c *gin.Context) {
+			(&GatewayHandler{}).errorResponse(c, 402, service.AccountRenewalExpiredCode, service.AccountRenewalExpiredMessage)
+			require.True(t, c.IsAborted())
+		},
 		func(c *gin.Context) {
 			(&GatewayHandler{}).handleStreamingAwareError(c, 402, service.AccountRenewalExpiredCode, service.AccountRenewalExpiredMessage, false)
 		},

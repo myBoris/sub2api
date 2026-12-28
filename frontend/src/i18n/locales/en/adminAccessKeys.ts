@@ -98,6 +98,10 @@ export default {
       "label": "Use an OpenAI reset to restore quota",
       "category": "OpenAI"
     },
+    "claude_dresets_dread": {
+      "label": "Read remaining Claude resets (never uses one)",
+      "category": "Claude"
+    },
     "openai_dreferrals_dread": {
       "label": "Read OpenAI referral eligibility and remaining invitations",
       "category": "OpenAI"
@@ -196,6 +200,14 @@ export default {
     },
     "users_dread": {
       "label": "Read all user profiles (including contact details)",
+      "category": "Users"
+    },
+    "users_dcreate": {
+      "label": "Create regular users with the default signup quota and groups",
+      "category": "Users"
+    },
+    "users_doidc_dbind_ucreated": {
+      "label": "Link CloakAI Keycloak identities only to regular users created with this key",
       "category": "Users"
     },
     "users_dbalance_dread": {
