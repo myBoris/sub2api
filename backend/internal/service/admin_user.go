@@ -147,7 +147,7 @@ func (s *adminServiceImpl) CreateUser(ctx context.Context, input *CreateUserInpu
 	if err := user.SetPassword(input.Password); err != nil {
 		return nil, err
 	}
-	if err := s.userRepo.Create(ctx, user); err != nil {
+	if err := s.createAdminUserWithScope(ctx, input, user); err != nil {
 		return nil, err
 	}
 	// 创建管理员属权限敏感操作，落审计日志（含操作者），便于事后追溯。
@@ -965,6 +965,10 @@ func (s *adminServiceImpl) BindUserAuthIdentity(ctx context.Context, userID int6
 		return nil, infraerrors.InternalServer("ADMIN_AUTH_IDENTITY_BIND_TX_FAILED", "failed to start auth identity bind transaction").WithCause(err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if err := checkScopedIdentityBinding(ctx, tx, userID, input); err != nil {
+		return nil, err
+	}
 
 	identityRecords, err := tx.AuthIdentity.Query().
 		Where(

@@ -602,6 +602,13 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: true, title: '账号支付状态' }
   },
   {
+    path: '/admin/billing/accounts/:id/edit',
+    name: 'AdminAccountBillingEdit',
+    component: () => import('@/views/admin/AccountBillingEditView.vue'),
+    props: route => ({ accountId: Number(route.params.id) }),
+    meta: { requiresAuth: true, requiresAdmin: true, title: '编辑账号支付信息' }
+  },
+  {
     path: '/admin/plugins',
     name: 'AdminPlugins',
     component: () => import('@/views/admin/PluginsView.vue'),

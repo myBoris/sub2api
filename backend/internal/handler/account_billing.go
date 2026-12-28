@@ -174,7 +174,7 @@ func (h *AccountBillingHandler) List(c *gin.Context) {
 		return
 	}
 	// Statistics describe the whole month; table filters do not alter totals.
-	search := strings.ToLower(strings.TrimSpace(c.Query("search")))
+	search := strings.TrimSpace(c.Query("search"))
 	status := c.Query("payment_status")
 	if status != "" && status != "paid" && status != "unpaid" {
 		response.BadRequest(c, "无效的支付状态")
@@ -191,7 +191,7 @@ func (h *AccountBillingHandler) List(c *gin.Context) {
 	}
 	filtered := make([]accountbilling.Account, 0, len(list.Items))
 	for _, a := range list.Items {
-		if search != "" && !strings.Contains(strings.ToLower(a.AccountName+" "+a.Platform+" "+a.PlanName), search) {
+		if search != "" && !a.MatchesSearch(search) {
 			continue
 		}
 		if status != "" && status != a.PaymentStatus {
@@ -212,6 +212,19 @@ func (h *AccountBillingHandler) List(c *gin.Context) {
 	response.Success(c, list)
 }
 
+func (h *AccountBillingHandler) Detail(c *gin.Context) {
+	id, ok := billingID(c)
+	if !ok {
+		return
+	}
+	detail, err := h.store.Detail(c.Request.Context(), id)
+	if err != nil {
+		billingError(c, err)
+		return
+	}
+	response.Success(c, detail)
+}
+
 func (h *AccountBillingHandler) Sync(c *gin.Context) {
 	inserted, err := h.store.SyncAccounts(c.Request.Context())
 	if err != nil {
@@ -229,6 +242,8 @@ func (h *AccountBillingHandler) Update(c *gin.Context) {
 	var request struct {
 		RenewalDate        *string               `json:"renewal_date"`
 		RenewalDateChanged *bool                 `json:"renewal_date_changed"`
+		RenewalDay         int                   `json:"renewal_day"`
+		DateOnly           bool                  `json:"date_only"`
 		PlanID             *int64                `json:"plan_id"`
 		Price              *accountbilling.Money `json:"price"`
 		Cost               *accountbilling.Money `json:"cost"`
@@ -239,7 +254,12 @@ func (h *AccountBillingHandler) Update(c *gin.Context) {
 		response.BadRequest(c, "请填写完整账号支付信息，金额最多两位小数")
 		return
 	}
-	a, err := h.store.UpdateAccount(c.Request.Context(), id, accountbilling.AccountUpdate{RenewalDate: request.RenewalDate, RenewalDateChanged: request.RenewalDateChanged, PlanID: request.PlanID, Price: *request.Price, Cost: request.Cost, PayerID: request.PayerID, PaymentStatus: request.PaymentStatus})
+	a, err := h.store.UpdateAccount(c.Request.Context(), id, accountbilling.AccountUpdate{
+		RenewalDate: request.RenewalDate, RenewalDateChanged: request.RenewalDateChanged,
+		RenewalDay: request.RenewalDay, DateOnly: request.DateOnly,
+		PlanID: request.PlanID, Price: *request.Price, Cost: request.Cost,
+		PayerID: request.PayerID, PaymentStatus: request.PaymentStatus,
+	})
 	if err != nil {
 		billingError(c, err)
 		return

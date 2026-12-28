@@ -128,7 +128,7 @@ func TestRenewalDateEditsPreserveAnUnchangedAnchorOrReplaceAnExplicitNewDate(t *
 			if tt.current == "2027-02-28" {
 				now = renewalTestTime(t, "2027-02-20")
 			}
-			require.NoError(t, applyRenewalDateUpdate(ctx, tx, &a, requested, billingTestDate(tt.before), now))
+			require.NoError(t, applyRenewalDateUpdate(ctx, tx, &a, AccountUpdate{RenewalDate: requested}, billingTestDate(tt.before), now))
 			require.NoError(t, tx.Commit())
 			if tt.want == "" {
 				require.Nil(t, a.RenewalDate)
@@ -380,6 +380,9 @@ func TestListImmediatelyProjectsDatesAndPreservesSelectedMonthPaymentSnapshots(t
 	mock.ExpectExec(`UPDATE custom_account_billing SET renewal_date=\$1,updated_at=NOW\(\) WHERE account_id=\$2`).
 		WithArgs("2027-02-28", int64(11)).WillReturnResult(sqlmock.NewResult(0, 1))
 	expectNoAccessRows(mock, "{11}")
+	mock.ExpectQuery(`(?s)SELECT a.id, COALESCE.*LEFT JOIN custom_user_accounts`).
+		WithArgs("{11}").WillReturnRows(sqlmock.NewRows([]string{"id", "email", "user_id", "username", "user_email"}).
+		AddRow(11, "", nil, "", ""))
 	mock.ExpectCommit()
 	list, err := store.List(context.Background(), "2027-01")
 	require.NoError(t, err)

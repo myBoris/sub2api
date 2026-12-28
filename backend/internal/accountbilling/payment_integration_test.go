@@ -38,11 +38,12 @@ func TestAccountPaymentPostgresConcurrencyAndFulfillment(t *testing.T) {
 	require.NoError(t, err)
 	db.SetMaxOpenConns(8)
 	t.Cleanup(func() { _ = db.Close() })
-	_, err = db.Exec(`CREATE TABLE users(id BIGINT PRIMARY KEY,status TEXT NOT NULL,role TEXT NOT NULL,deleted_at TIMESTAMPTZ,
+	_, err = db.Exec(`CREATE TABLE users(id BIGINT PRIMARY KEY,status TEXT NOT NULL,role TEXT NOT NULL,deleted_at TIMESTAMPTZ,username TEXT,email TEXT,
 			balance NUMERIC(20,8) NOT NULL DEFAULT 0,total_recharged NUMERIC(20,8) NOT NULL DEFAULT 0,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 		CREATE TABLE redeem_codes(id BIGSERIAL PRIMARY KEY,code VARCHAR(32) NOT NULL UNIQUE,type VARCHAR(20) NOT NULL,
 			value NUMERIC(20,8) NOT NULL,status VARCHAR(20) NOT NULL,used_by BIGINT REFERENCES users(id),used_at TIMESTAMPTZ,notes TEXT);
-		CREATE TABLE accounts(id BIGINT PRIMARY KEY,name TEXT NOT NULL,platform TEXT NOT NULL,expires_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ);
+		CREATE TABLE accounts(id BIGINT PRIMARY KEY,name TEXT NOT NULL,platform TEXT NOT NULL,expires_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ,
+			extra JSONB,credentials JSONB,parent_account_id BIGINT);
 		CREATE TABLE custom_user_accounts(account_id BIGINT PRIMARY KEY REFERENCES accounts(id),user_id BIGINT NOT NULL REFERENCES users(id));
 		CREATE TABLE payment_orders(id BIGINT PRIMARY KEY,user_id BIGINT NOT NULL,order_type TEXT NOT NULL,
 			status TEXT NOT NULL,amount NUMERIC(20,2) NOT NULL,paid_at TIMESTAMPTZ,expires_at TIMESTAMPTZ NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`)

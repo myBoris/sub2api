@@ -318,6 +318,10 @@ func (h *UserHandler) Create(c *gin.Context) {
 		return
 	}
 
+	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		response.Success(c, gin.H{"id": user.ID, "email": user.Email, "role": user.Role})
+		return
+	}
 	response.Success(c, dto.UserFromServiceAdmin(user))
 }
 

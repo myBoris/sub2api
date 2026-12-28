@@ -239,26 +239,9 @@ func (s *Store) List(ctx context.Context, month string) (AccountList, error) {
 		return result, err
 	}
 	defer tx.Rollback()
-	accounts, err := loadAccounts(ctx, tx, 0, 0)
+	result.Items, err = readBillingMonth(ctx, tx, 0, month, now)
 	if err != nil {
 		return result, err
-	}
-	if err = refreshRenewalDates(ctx, tx, accounts, now); err != nil {
-		return result, err
-	}
-	if err = refreshHistory(ctx, tx, accounts, now); err != nil {
-		return result, err
-	}
-	if err = attachAccessStates(ctx, tx, accounts, now); err != nil {
-		return result, err
-	}
-	for _, a := range accounts {
-		h, ok := historyFor(a, month)
-		if !ok {
-			continue
-		}
-		applyHistory(&a, h, month == currentMonth)
-		result.Items = append(result.Items, a)
 	}
 	if err = tx.Commit(); err != nil {
 		return result, err
@@ -273,6 +256,33 @@ func (s *Store) List(ctx context.Context, month string) (AccountList, error) {
 	}
 	result.Summary = summarize(result.Items, &now, catalog.Payers)
 	return result, nil
+}
+
+// Only admin reads need owner identities. Payment quotes and user summaries
+// continue using loadAccounts with the authenticated user's scope.
+func readBillingMonth(ctx context.Context, tx *sql.Tx, id int64, month string, now time.Time) ([]Account, error) {
+	accounts, err := loadAccounts(ctx, tx, 0, id)
+	if err != nil {
+		return nil, err
+	}
+	if err = refreshRenewalDates(ctx, tx, accounts, now); err != nil {
+		return nil, err
+	}
+	if err = refreshHistory(ctx, tx, accounts, now); err != nil {
+		return nil, err
+	}
+	if err = attachAccessStates(ctx, tx, accounts, now); err != nil {
+		return nil, err
+	}
+	items := make([]Account, 0, len(accounts))
+	current := month == now.Format("2006-01")
+	for _, a := range accounts {
+		if h, ok := historyFor(a, month); ok {
+			applyHistory(&a, h, current)
+			items = append(items, a)
+		}
+	}
+	return items, attachIdentities(ctx, tx, items)
 }
 
 func (s *Store) UpdateAccount(ctx context.Context, id int64, u AccountUpdate) (Account, error) {
@@ -297,6 +307,21 @@ func (s *Store) UpdateAccount(ctx context.Context, id int64, u AccountUpdate) (A
 		return Account{}, err
 	}
 	a := accounts[0]
+	if u.DateOnly {
+		// A payment may have arrived since this editor opened. Never rewrite
+		// the price, status or monthly snapshot from a date-only form.
+		if err = applyRenewalDateUpdate(ctx, tx, &a, u, beforeRollover, now); err != nil {
+			return a, databaseError(err)
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE custom_account_billing SET renewal_date=$1,updated_at=NOW() WHERE account_id=$2`, a.RenewalDate, id); err != nil {
+			return a, databaseError(err)
+		}
+		a.PaymentStatus = "unpaid"
+		if h, ok := historyFor(a, now.Format("2006-01")); ok {
+			applyHistory(&a, h, true)
+		}
+		return finishAccountUpdate(ctx, tx, a, u.RenewalDate, true, now)
+	}
 	fillHistory(&a, now)
 	// Validate references before writing, including friendly errors for stale forms.
 	if u.PlanID != nil {
@@ -330,7 +355,7 @@ func (s *Store) UpdateAccount(ctx context.Context, id int64, u AccountUpdate) (A
 	// date. An explicit unchanged flag retains that current date and its anchor
 	// even when the stale form's date no longer matches either value loaded here.
 	if u.RenewalDateChanged == nil || *u.RenewalDateChanged {
-		if err = applyRenewalDateUpdate(ctx, tx, &a, u.RenewalDate, beforeRollover, now); err != nil {
+		if err = applyRenewalDateUpdate(ctx, tx, &a, u, beforeRollover, now); err != nil {
 			return a, databaseError(err)
 		}
 	}
@@ -344,13 +369,17 @@ func (s *Store) UpdateAccount(ctx context.Context, id int64, u AccountUpdate) (A
 	if err != nil {
 		return a, databaseError(err)
 	}
+	return finishAccountUpdate(ctx, tx, a, u.RenewalDate, accessChanged, now)
+}
+
+func finishAccountUpdate(ctx context.Context, tx *sql.Tx, a Account, date *string, accessChanged bool, now time.Time) (Account, error) {
 	if accessChanged {
-		if err = setAccessDate(ctx, tx, id, u.RenewalDate); err != nil {
+		if err := setAccessDate(ctx, tx, a.AccountID, date); err != nil {
 			return a, err
 		}
 	}
 	updated := []Account{a}
-	if err = attachAccessStates(ctx, tx, updated, now); err != nil {
+	if err := attachAccessStates(ctx, tx, updated, now); err != nil {
 		return a, err
 	}
 	a.AccessState = updated[0].AccessState

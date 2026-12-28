@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -148,6 +149,38 @@ CREATE TABLE IF NOT EXISTS user_provider_default_grants (
 	return svc, repo, client
 }
 
+func requireSignupGroupsAndKeys(t *testing.T, client *dbent.Client, userID int64, stem, suffix string) {
+	t.Helper()
+	ctx := context.Background()
+	require.Equal(t, 3, client.APIKey.Query().Where(apikey.UserIDEQ(userID)).CountX(ctx))
+	rows, err := client.QueryContext(ctx, `
+		SELECT g.platform, g.name, k.name, k.status, k.key FROM groups g
+		JOIN custom_user_groups o ON o.group_id = g.id
+		JOIN api_keys k ON k.group_id = g.id AND k.user_id = o.user_id
+		WHERE o.user_id = $1`, userID)
+	require.NoError(t, err)
+	defer rows.Close()
+	names := make(map[string]string)
+	secrets := make(map[string]bool)
+	for rows.Next() {
+		var platform, name, keyName, status, secret string
+		require.NoError(t, rows.Scan(&platform, &name, &keyName, &status, &secret))
+		require.NotContains(t, names, platform)
+		names[platform] = name
+		require.Equal(t, "key_"+strings.TrimPrefix(name, "group_"), keyName)
+		require.Equal(t, service.StatusActive, status)
+		require.Regexp(t, "^signup-[0-9a-f]{64}$", secret)
+		require.False(t, secrets[secret], "each platform needs its own API key")
+		secrets[secret] = true
+	}
+	require.NoError(t, rows.Err())
+	require.Equal(t, map[string]string{
+		service.PlatformAnthropic:   "group_" + stem + suffix,
+		service.PlatformOpenAI:      "group_" + stem + "_openai" + suffix,
+		service.PlatformAntigravity: "group_" + stem + "_antigravity" + suffix,
+	}, names)
+}
+
 func TestAuthServiceRegisterDualWritesEmailIdentity(t *testing.T) {
 	svc, _, client := newAuthServiceWithEnt(t, map[string]string{
 		service.SettingKeyRegistrationEnabled: "true",
@@ -176,39 +209,50 @@ func TestAuthServiceRegisterDualWritesEmailIdentity(t *testing.T) {
 	require.Equal(t, user.ID, identity.UserID)
 	require.NotNil(t, identity.VerifiedAt)
 
-	groups, err := client.Group.Query().All(ctx)
-	require.NoError(t, err)
-	require.Len(t, groups, 1)
-	require.Equal(t, "group_first_last_example_com", groups[0].Name)
-	key, err := client.APIKey.Query().Where(apikey.UserIDEQ(user.ID)).Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "key_first_last_example_com", key.Name)
-	require.Equal(t, &groups[0].ID, key.GroupID)
-	require.Equal(t, service.StatusActive, key.Status)
-	require.Regexp(t, "^signup-[0-9a-f]{64}$", key.Key)
-	rows, err := client.QueryContext(ctx, "SELECT user_id FROM custom_user_groups WHERE group_id = $1", groups[0].ID)
-	require.NoError(t, err)
-	defer func() { _ = rows.Close() }()
-	require.True(t, rows.Next())
-	var ownerID int64
-	require.NoError(t, rows.Scan(&ownerID))
-	require.Equal(t, user.ID, ownerID)
-	require.NoError(t, rows.Err())
-	require.NoError(t, rows.Close())
+	require.Equal(t, 3, client.Group.Query().CountX(ctx))
+	requireSignupGroupsAndKeys(t, client, user.ID, "first_last_example_com", "")
 
 	_, otherUser, err := svc.Register(ctx, "first_last@example.com", "password")
 	require.NoError(t, err)
 	require.NotEqual(t, user.ID, otherUser.ID)
-	groups, err = client.Group.Query().All(ctx)
+	require.Equal(t, 6, client.Group.Query().CountX(ctx))
+	requireSignupGroupsAndKeys(t, client, otherUser.ID, "first_last_example_com", "_2")
+	requireSignupGroupsAndKeys(t, client, user.ID, "first_last_example_com", "")
+}
+
+func TestAuthServiceOAuthCreatesSignupGroupsOnlyOnFirstLogin(t *testing.T) {
+	svc, _, client := newAuthServiceWithEnt(t, map[string]string{
+		service.SettingKeyRegistrationEnabled: "true",
+	}, nil)
+	ctx := context.Background()
+	for i := 0; i < 2; i++ {
+		_, user, err := svc.LoginOrRegisterOAuth(ctx, "oauth@example.com", "signup")
+		require.NoError(t, err)
+		requireSignupGroupsAndKeys(t, client, user.ID, "oauth_example_com", "")
+		require.Equal(t, 3, client.Group.Query().CountX(ctx))
+	}
+}
+
+func TestAuthServiceRegisterRollsBackWhenThirdGroupFails(t *testing.T) {
+	svc, _, client := newAuthServiceWithEnt(t, map[string]string{
+		service.SettingKeyRegistrationEnabled: "true",
+	}, nil)
+	ctx := context.Background()
+	_, err := client.ExecContext(ctx, `CREATE TRIGGER reject_last_group BEFORE INSERT ON groups
+		WHEN NEW.platform = 'antigravity' BEGIN SELECT RAISE(ABORT, 'test group creation failure'); END`)
 	require.NoError(t, err)
-	require.Len(t, groups, 2)
-	otherKey, err := client.APIKey.Query().Where(apikey.UserIDEQ(otherUser.ID)).Only(ctx)
+
+	_, _, err = svc.Register(ctx, "rollback@example.com", "password")
+	require.ErrorIs(t, err, service.ErrServiceUnavailable)
+	require.Zero(t, client.User.Query().CountX(ctx))
+	require.Zero(t, client.AuthIdentity.Query().CountX(ctx))
+	require.Zero(t, client.Group.Query().CountX(ctx))
+	require.Zero(t, client.APIKey.Query().CountX(ctx))
+	rows, err := client.QueryContext(ctx, "SELECT group_id FROM custom_user_groups")
 	require.NoError(t, err)
-	require.Equal(t, "key_first_last_example_com_2", otherKey.Name)
-	require.NotEqual(t, key.Key, otherKey.Key)
-	otherGroup, err := otherKey.QueryGroup().Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "group_first_last_example_com_2", otherGroup.Name)
+	defer rows.Close()
+	require.False(t, rows.Next())
+	require.NoError(t, rows.Err())
 }
 
 func TestAuthServiceRegisterRollsBackWhenAPIKeyCreationFails(t *testing.T) {
@@ -217,12 +261,14 @@ func TestAuthServiceRegisterRollsBackWhenAPIKeyCreationFails(t *testing.T) {
 	}, nil)
 	ctx := context.Background()
 	_, err := client.ExecContext(ctx, `CREATE TRIGGER reject_signup_key BEFORE INSERT ON api_keys
+		WHEN NEW.name LIKE '%antigravity'
 		BEGIN SELECT RAISE(ABORT, 'test key creation failure'); END`)
 	require.NoError(t, err)
 
 	_, _, err = svc.Register(ctx, "a@qq.com", "password")
 	require.ErrorIs(t, err, service.ErrServiceUnavailable)
 	require.Zero(t, client.User.Query().CountX(ctx))
+	require.Zero(t, client.AuthIdentity.Query().CountX(ctx))
 	require.Zero(t, client.Group.Query().CountX(ctx))
 	require.Zero(t, client.APIKey.Query().CountX(ctx))
 }
@@ -304,6 +350,8 @@ func TestAuthServiceRecordSuccessfulLoginBackfillsEmailIdentity(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, user))
 
 	svc.RecordSuccessfulLogin(ctx, user.ID)
+	require.Zero(t, client.Group.Query().CountX(ctx))
+	require.Zero(t, client.APIKey.Query().CountX(ctx))
 
 	identity, err := client.AuthIdentity.Query().
 		Where(

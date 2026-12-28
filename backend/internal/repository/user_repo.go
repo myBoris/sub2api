@@ -20,6 +20,7 @@ import (
 	dbuser "github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/ent/userallowedgroup"
 	"github.com/Wei-Shaw/sub2api/ent/usersubscription"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ownership"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
@@ -397,13 +398,18 @@ func ensureEmailAuthIdentityWithClient(ctx context.Context, client *dbent.Client
 		return nil
 	}
 
+	metadata := map[string]any{"source": source}
+	// Only the initial email identity can attest which scoped key created the user.
+	if p := adminaccess.RestrictedFromContext(ctx); p != nil && source == "user_repo_create" {
+		metadata["scoped_creator_key_id"] = p.KeyID
+	}
 	if err := client.AuthIdentity.Create().
 		SetUserID(userID).
 		SetProviderType("email").
 		SetProviderKey("email").
 		SetProviderSubject(subject).
 		SetVerifiedAt(time.Now().UTC()).
-		SetMetadata(map[string]any{"source": source}).
+		SetMetadata(metadata).
 		OnConflictColumns(
 			authidentity.FieldProviderType,
 			authidentity.FieldProviderKey,

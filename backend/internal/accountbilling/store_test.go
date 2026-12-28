@@ -115,12 +115,22 @@ func TestListSummarizesSelectedMonthUsingHistoricalPayers(t *testing.T) {
 				{"month":"2026-12","status":"unpaid","amount":30,"cost":15,"payer_id":8,"payer_name":"New payer"}
 			]`, now, 1500))
 	expectNoAccessRows(mock, "{11,12,13,14}")
+	mock.ExpectQuery(`(?s)SELECT a.id, COALESCE.*LEFT JOIN custom_user_accounts`).
+		WithArgs("{11,12,13}").WillReturnRows(sqlmock.NewRows([]string{"id", "email", "user_id", "username", "user_email"}).
+		AddRow(12, "", nil, "", "").
+		AddRow(11, "ai@example.com", 5, "Alice", "owner@example.com").
+		AddRow(13, "", nil, "", ""))
 	mock.ExpectCommit()
 
 	list, err := store.List(context.Background(), "2026-11")
 	require.NoError(t, err)
 	require.Equal(t, "2026-11", list.Month)
 	require.Len(t, list.Items, 3)
+	require.True(t, list.Items[0].MatchesSearch(" AI@EXAMPLE "))
+	require.True(t, list.Items[0].MatchesSearch("alice"))
+	require.True(t, list.Items[0].MatchesSearch("Owner@"))
+	require.Nil(t, list.Items[1].Owner)
+	require.False(t, list.Items[1].MatchesSearch("Owner@"))
 	require.Equal(t, "Previous payer name", list.Items[0].PayerName)
 	require.Equal(t, Money(9000), list.Items[0].Price)
 	require.Equal(t, Money(4000), list.Items[0].Cost)

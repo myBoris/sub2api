@@ -20,6 +20,7 @@ func registerAccountBillingAdminRoutes(admin *gin.RouterGroup, h *handler.Handle
 	billing.PUT("/payers/:id", h.AccountBilling.SavePayer)
 	billing.DELETE("/payers/:id", h.AccountBilling.DeletePayer)
 	billing.GET("/accounts", h.AccountBilling.List)
+	billing.GET("/accounts/:id", h.AccountBilling.Detail)
 	billing.POST("/accounts/sync", h.AccountBilling.Sync)
 	billing.PUT("/accounts/:id", h.AccountBilling.Update)
 	billing.PUT("/accounts/:id/history/:month", h.AccountBilling.UpdateHistory)

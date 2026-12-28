@@ -74,18 +74,20 @@ type History struct {
 
 type Account struct {
 	AccessState
-	AccountID     int64     `json:"account_id"`
-	AccountName   string    `json:"account_name"`
-	Platform      string    `json:"platform"`
-	RenewalDate   *string   `json:"renewal_date"`
-	PlanID        *int64    `json:"plan_id"`
-	PlanName      string    `json:"plan_name"`
-	Price         Money     `json:"price"`
-	Cost          Money     `json:"cost"`
-	PayerID       *int64    `json:"payer_id"`
-	PayerName     string    `json:"payer_name"`
-	PaymentStatus string    `json:"payment_status"`
-	History       []History `json:"history"`
+	AccountID     int64         `json:"account_id"`
+	AccountName   string        `json:"account_name"`
+	AccountEmail  string        `json:"account_email,omitempty"`
+	Owner         *AccountOwner `json:"owner,omitempty"`
+	Platform      string        `json:"platform"`
+	RenewalDate   *string       `json:"renewal_date"`
+	PlanID        *int64        `json:"plan_id"`
+	PlanName      string        `json:"plan_name"`
+	Price         Money         `json:"price"`
+	Cost          Money         `json:"cost"`
+	PayerID       *int64        `json:"payer_id"`
+	PayerName     string        `json:"payer_name"`
+	PaymentStatus string        `json:"payment_status"`
+	History       []History     `json:"history"`
 	createdAt     time.Time
 }
 
@@ -95,6 +97,8 @@ type AccountUpdate struct {
 	// protects a recurring anchor when a scheduler has already rolled that date.
 	// Omitted retains the date-based behavior for existing API clients.
 	RenewalDateChanged *bool  `json:"renewal_date_changed,omitempty"`
+	RenewalDay         int    `json:"renewal_day,omitempty"`
+	DateOnly           bool   `json:"date_only,omitempty"`
 	PlanID             *int64 `json:"plan_id"`
 	Price              Money  `json:"price"`
 	Cost               *Money `json:"cost,omitempty"`
@@ -152,6 +156,12 @@ func ValidMonth(month string) bool {
 func validStatus(status string) bool { return status == "paid" || status == "unpaid" }
 
 func ValidateUpdate(u AccountUpdate) error {
+	if (u.DateOnly || u.RenewalDay != 0) && (u.RenewalDateChanged == nil || !*u.RenewalDateChanged) {
+		return ErrInvalid
+	}
+	if u.RenewalDay != 0 && (u.RenewalDate == nil || u.RenewalDay < 29 || u.RenewalDay > 31) {
+		return ErrInvalid
+	}
 	if !validStatus(u.PaymentStatus) || u.Price < 0 || u.Price > 999999999999 || (u.Cost != nil && (*u.Cost < 0 || *u.Cost > 999999999999)) || (u.PlanID != nil && *u.PlanID <= 0) || (u.PayerID != nil && *u.PayerID <= 0) {
 		return fmt.Errorf("%w: invalid payment status, amount, plan or payer", ErrInvalid)
 	}

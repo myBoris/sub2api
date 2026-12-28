@@ -26,6 +26,8 @@ export interface BillingHistory {
 export interface BillingAccount {
   account_id: number
   account_name: string
+  account_email?: string
+  owner?: { id: number; username: string; email: string }
   platform: string
   renewal_date: string | null
   valid_through?: string | null
@@ -38,6 +40,21 @@ export interface BillingAccount {
   payer_name: string | null
   payment_status: BillingPaymentStatus
   history: BillingHistory[]
+}
+
+export interface LinkedBillingAccount {
+  id: number
+  name: string
+  email: string
+  groups: Array<{ name: string; owner_id: number | null }>
+}
+
+export interface BillingAccountDetail {
+  today: string
+  renewal_day: number
+  account: BillingAccount
+  owner_groups: string[]
+  linked_accounts: LinkedBillingAccount[]
 }
 
 export interface BillingCatalog {
@@ -76,6 +93,8 @@ export interface BillingAccountFilters {
 export interface BillingAccountUpdate {
   renewal_date: string | null
   renewal_date_changed?: boolean
+  renewal_day?: number
+  date_only?: boolean
   plan_id: number | null
   price: number
   cost?: number
@@ -144,6 +163,10 @@ export async function listBillingAccounts(
       params: filters,
     })
   ).data
+}
+
+export async function getBillingAccount(id: number): Promise<BillingAccountDetail> {
+  return (await apiClient.get<BillingAccountDetail>(`${base}/accounts/${id}`)).data
 }
 
 export async function syncBillingAccounts(): Promise<{

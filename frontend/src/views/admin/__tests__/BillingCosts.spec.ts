@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { Component } from 'vue'
 import AccountBillingView from '../AccountBillingView.vue'
+import AccountBillingEditView from '../AccountBillingEditView.vue'
 import BillingCatalogView from '../BillingCatalogView.vue'
 import type { BillingAccountList, BillingCatalog } from '@/api/accountBilling'
 
 const mocks = vi.hoisted(() => ({
   getCatalog: vi.fn(),
+  getBillingAccount: vi.fn(),
   listBillingAccounts: vi.fn(),
   updateBillingAccount: vi.fn(),
   updateBillingHistory: vi.fn(),
@@ -17,6 +19,10 @@ const mocks = vi.hoisted(() => ({
   showError: vi.fn(),
 }))
 
+vi.mock('vue-router', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-router')>(),
+  useRouter: () => ({ replace: vi.fn() }),
+}))
 vi.mock('@/api/accountBilling', () => ({
   ...mocks,
   syncBillingAccounts: vi.fn(),
@@ -31,6 +37,7 @@ vi.mock('@/stores/app', () => ({
 
 function mountView(component: Component) {
   return mount(component, {
+    props: component === AccountBillingEditView ? { accountId: 42 } : {},
     global: {
       stubs: {
         AppLayout: { template: '<main><slot /></main>' },
@@ -86,6 +93,9 @@ beforeEach(() => {
     },
   }
   mocks.getCatalog.mockResolvedValue(catalog)
+  mocks.getBillingAccount.mockResolvedValue({
+    today: '2026-11-25', account: ledger.items[0], owner_groups: [], linked_accounts: [], renewal_day: 30,
+  })
   mocks.listBillingAccounts.mockResolvedValue(ledger)
   mocks.updateBillingAccount.mockResolvedValue(ledger.items[0])
   mocks.updateBillingHistory.mockResolvedValue(ledger.items[0])
@@ -204,10 +214,9 @@ describe('billing costs', () => {
   })
 
   it('copies both plan prices into an account and saves the chosen cost', async () => {
-    wrapper = mountView(AccountBillingView)
+    wrapper = mountView(AccountBillingEditView)
     await flushPromises()
-    await click('编辑')
-    await wrapper.get('#account-billing-edit select').setValue(5)
+    await wrapper.get('[data-testid="billing-plan"]').setValue(5)
     const inputs = wrapper.findAll('#account-billing-edit input[type="number"]')
     expect((inputs[0]!.element as HTMLInputElement).value).toBe('150')
     expect((inputs[1]!.element as HTMLInputElement).value).toBe('75.5')
@@ -220,9 +229,8 @@ describe('billing costs', () => {
   })
 
   it('allows a zero account cost and rejects a negative cost', async () => {
-    wrapper = mountView(AccountBillingView)
+    wrapper = mountView(AccountBillingEditView)
     await flushPromises()
-    await click('编辑')
     const cost = wrapper.findAll('#account-billing-edit input[type="number"]')[1]!
     await cost.setValue('-1')
     await wrapper.get('#account-billing-edit').trigger('submit')

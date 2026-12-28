@@ -89,7 +89,8 @@ func sameRenewalDate(a, b *string) bool {
 // unchanged edit form. The original pre-rollover value is also accepted so a
 // form opened just before a month boundary cannot reset a January 30 anchor to
 // February 28. Changing only price/status must retain that original day.
-func applyRenewalDateUpdate(ctx context.Context, tx *sql.Tx, a *Account, requested, beforeRollover *string, now time.Time) error {
+func applyRenewalDateUpdate(ctx context.Context, tx *sql.Tx, a *Account, u AccountUpdate, beforeRollover *string, now time.Time) error {
+	requested := u.RenewalDate
 	if requested == nil {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM custom_billing_renewal_schedule WHERE account_id=$1`, a.AccountID); err != nil {
 			return err
@@ -97,16 +98,28 @@ func applyRenewalDateUpdate(ctx context.Context, tx *sql.Tx, a *Account, request
 		a.RenewalDate = nil
 		return nil
 	}
-	if sameRenewalDate(requested, a.RenewalDate) || sameRenewalDate(requested, beforeRollover) {
-		return nil
-	}
-	anchor, err := time.Parse("2006-01-02", *requested)
+	target, err := time.Parse("2006-01-02", *requested)
 	if err != nil {
 		return ErrInvalid
 	}
+	anchor := target
+	if u.RenewalDay != 0 {
+		// A short month always follows a month long enough to store the
+		// original day. Keep that day for subsequent monthly projections.
+		if u.RenewalDay <= target.Day() || target.AddDate(0, 0, 1).Day() != 1 {
+			return ErrInvalid
+		}
+		anchor = time.Date(target.Year(), target.Month()-1, u.RenewalDay, 0, 0, 0, 0, time.UTC)
+	} else if sameRenewalDate(requested, a.RenewalDate) || sameRenewalDate(requested, beforeRollover) {
+		return nil
+	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO custom_billing_renewal_schedule(account_id,anchor_date)
-		VALUES($1,$2) ON CONFLICT(account_id) DO UPDATE SET anchor_date=EXCLUDED.anchor_date`, a.AccountID, *requested); err != nil {
+		VALUES($1,$2) ON CONFLICT(account_id) DO UPDATE SET anchor_date=EXCLUDED.anchor_date`, a.AccountID, anchor.Format("2006-01-02")); err != nil {
 		return err
+	}
+	if target.After(now) {
+		a.RenewalDate = requested
+		return nil
 	}
 	date := projectRenewalDate(anchor, now).Format("2006-01-02")
 	a.RenewalDate = &date

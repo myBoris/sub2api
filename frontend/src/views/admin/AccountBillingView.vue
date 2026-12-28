@@ -145,13 +145,27 @@
         </div>
       </section>
       <section class="card overflow-hidden">
-        <div class="flex flex-wrap gap-3 p-4">
-          <input
-            v-model="search"
-            class="input sm:max-w-xs"
-            :placeholder="selectedMonth ? '搜索账号名称' : '搜索账号名称、平台或套餐'"
-            aria-label="搜索账号"
-          />
+        <div class="flex flex-wrap items-center gap-3 p-4">
+          <label class="flex w-full items-center gap-2 text-sm sm:flex-1 sm:basis-52">
+            <span class="w-14 shrink-0 font-medium sm:w-auto">用户</span>
+            <input
+              v-model="userSearch"
+              type="search"
+              class="input min-w-0 flex-1"
+              placeholder="用户名或用户邮箱"
+              aria-label="搜索用户"
+            />
+          </label>
+          <label class="flex w-full items-center gap-2 text-sm sm:flex-1 sm:basis-72">
+            <span class="w-14 shrink-0 font-medium sm:w-auto">AI 账号</span>
+            <input
+              v-model="accountSearch"
+              type="search"
+              class="input min-w-0 flex-1"
+              :placeholder="selectedMonth ? '账号名称或邮箱' : '账号名称、邮箱、平台或套餐'"
+              aria-label="搜索 AI 账号"
+            />
+          </label>
           <select
             v-model="payerFilter"
             class="input sm:max-w-48"
@@ -181,23 +195,24 @@
           >
         </div>
         <div class="overflow-x-auto">
-          <table class="billing-table">
+          <table class="billing-table account-list">
             <thead>
               <tr>
-                <th>账号名称</th>
+                <th>AI 账号</th>
+                <th>当前所属用户</th>
                 <th v-if="!selectedMonth">续费时间</th>
                 <th v-if="!selectedMonth">AI 平台 / 套餐</th>
-                <th>售价（人民币）</th>
-                <th>成本（人民币）</th>
-                <th>订阅代付者</th>
-                <th>用户支付状态</th>
-                <th>操作</th>
+                <th>售价</th>
+                <th>成本</th>
+                <th>代付者</th>
+                <th>支付状态</th>
+                <th class="sticky right-0">操作</th>
               </tr>
             </thead>
             <tbody>
               <tr v-if="loading">
                 <td
-                  :colspan="selectedMonth ? 6 : 8"
+                  :colspan="selectedMonth ? 7 : 9"
                   class="py-10 text-center text-gray-500"
                   role="status"
                 >
@@ -209,8 +224,18 @@
                   v-for="account in visibleAccounts"
                   :key="account.account_id"
                 >
-                  <td class="max-w-xs break-words font-medium">
+                  <td class="min-w-44 max-w-xs break-all font-medium">
                     {{ account.account_name }}
+                    <p v-if="account.account_email" class="mt-1 text-xs font-normal text-gray-500 dark:text-gray-400">
+                      {{ account.account_email }}
+                    </p>
+                  </td>
+                  <td class="min-w-44 max-w-xs break-all">
+                    <template v-if="account.owner">
+                      {{ account.owner.username || `用户 #${account.owner.id}` }}
+                      <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ account.owner.email }}</p>
+                    </template>
+                    <span v-else class="text-gray-500">未分配</span>
                   </td>
                   <td v-if="!selectedMonth" class="whitespace-nowrap">
                     {{ account.renewal_date?.slice(0, 10) || '未设置' }}
@@ -226,13 +251,13 @@
                       未设置 API 有效期
                     </p>
                   </td>
-                  <td v-if="!selectedMonth">
-                    {{ account.platform || '未设置' }} /
-                    {{ account.plan_name || '未选择套餐' }}
+                  <td v-if="!selectedMonth" class="max-w-48 break-all">
+                    {{ account.platform || '未设置' }}
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ account.plan_name || '未选择套餐' }}</p>
                   </td>
                   <td>¥{{ money(account.price) }}</td>
                   <td>¥{{ money(account.cost) }}</td>
-                  <td>{{ account.payer_name || '未指定' }}</td>
+                  <td class="max-w-40 break-all">{{ account.payer_name || '未指定' }}</td>
                   <td>
                     <span
                       class="badge whitespace-nowrap"
@@ -247,8 +272,8 @@
                       }}</span
                     >
                   </td>
-                  <td>
-                    <div class="flex whitespace-nowrap gap-4">
+                  <td class="sticky right-0 bg-white dark:bg-dark-800">
+                    <div class="flex flex-col items-start gap-2 whitespace-nowrap sm:flex-row sm:gap-3">
                       <button
                         v-if="!selectedMonth"
                         class="text-primary-600"
@@ -267,7 +292,7 @@
                 </tr>
                 <tr v-if="!filteredAccounts.length">
                   <td
-                    :colspan="selectedMonth ? 6 : 8"
+                    :colspan="selectedMonth ? 7 : 9"
                     class="py-12 text-center text-gray-500"
                   >
                     {{
@@ -304,101 +329,6 @@
         </div>
       </section>
     </div>
-    <BaseDialog
-      :show="editing !== null"
-      :title="`编辑账号 · ${editing?.account_name || ''}`"
-      @close="!saving && (editing = null)"
-    >
-      <form id="account-billing-edit" class="space-y-4" @submit.prevent="save">
-        <label class="block text-sm"
-          >续费时间<input
-            v-model="form.renewal_date"
-            type="date"
-            class="input mt-2"
-        /></label>
-        <p class="text-xs text-gray-500 dark:text-dark-400">
-          每到新月份按原续费日自动顺延；当月没有该日期时取月末，之后恢复原续费日。
-        </p>
-        <label class="block text-sm"
-          >AI 平台 / 套餐<select
-            v-model="form.plan_id"
-            class="input mt-2"
-            @change="applyPlan"
-          >
-            <option :value="null">未选择套餐</option>
-            <option
-              v-for="plan in catalog.plans"
-              :key="plan.id"
-              :value="plan.id"
-            >
-              {{ plan.platform }} / {{ plan.name }} · ¥{{ money(plan.price) }}
-            </option>
-          </select></label
-        >
-        <label class="block text-sm"
-          >售价（人民币）<input
-            v-model.number="form.price"
-            type="number"
-            min="0"
-            max="99999999"
-            step="0.01"
-            required
-            class="input mt-2"
-          /><span class="mt-1 block text-xs text-gray-500"
-            >选择套餐会带入售价和成本，可按账号调整。</span
-          ></label
-        >
-        <label class="block text-sm"
-          >成本（人民币）<input
-            v-model.number="form.cost"
-            type="number"
-            min="0"
-            max="99999999"
-            step="0.01"
-            required
-            class="input mt-2"
-        /></label>
-        <label class="block text-sm"
-          >订阅代付者<select v-model="form.payer_id" class="input mt-2">
-            <option :value="null">未指定</option>
-            <option
-              v-for="payer in catalog.payers"
-              :key="payer.id"
-              :value="payer.id"
-            >
-              {{ payer.name }}
-            </option>
-          </select></label
-        >
-        <label class="block text-sm"
-          >{{ data?.month }} 支付状态<select
-            v-model="form.payment_status"
-            class="input mt-2"
-          >
-            <option value="unpaid">当月未支付</option>
-            <option value="paid">当月已支付</option>
-          </select></label
-        >
-      </form>
-      <template #footer
-        ><div class="flex justify-end gap-3">
-          <button
-            class="btn btn-secondary"
-            :disabled="saving"
-            @click="editing = null"
-          >
-            取消</button
-          ><button
-            class="btn btn-primary"
-            type="submit"
-            form="account-billing-edit"
-            :disabled="saving"
-          >
-            {{ saving ? '保存中…' : '保存' }}
-          </button>
-        </div></template
-      >
-    </BaseDialog>
     <BaseDialog
       :show="historyAccount !== null"
       :title="`支付记录 · ${historyAccount?.account_name || ''}`"
@@ -492,6 +422,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useAppStore } from '@/stores/app'
@@ -499,13 +430,13 @@ import {
   getCatalog,
   listBillingAccounts,
   syncBillingAccounts,
-  updateBillingAccount,
   updateBillingHistory,
   type BillingAccount,
   type BillingAccountList,
   type BillingCatalog,
 } from '@/api/accountBilling'
 const app = useAppStore()
+const router = useRouter()
 const firstBillingMonth = '2000-01'
 const data = ref<BillingAccountList | null>(null)
 const currentMonth = ref('')
@@ -516,22 +447,14 @@ const syncing = ref(false)
 const saving = ref(false)
 const busy = computed(() => loading.value || syncing.value || saving.value)
 const error = ref('')
-const search = ref('')
-const payerFilter = ref('')
-const statusFilter = ref('')
-const page = ref(1)
+const previous = window.history.state?.billingFilters
+const userSearch = ref<string>(previous?.userSearch ?? '')
+const accountSearch = ref<string>(previous?.accountSearch ?? '')
+const payerFilter = ref<string>(previous?.payer ?? '')
+const statusFilter = ref<string>(previous?.status ?? '')
+const page = ref<number>(previous?.page ?? 1)
 const pageSize = 30
-const editing = ref<BillingAccount | null>(null)
-const originalRenewalDate = ref('')
 const historyAccount = ref<BillingAccount | null>(null)
-const form = reactive({
-  renewal_date: '',
-  plan_id: null as number | null,
-  price: 0,
-  cost: 0,
-  payer_id: null as number | null,
-  payment_status: 'unpaid' as 'paid' | 'unpaid',
-})
 const historyForm = reactive({
   month: '',
   status: 'paid' as 'paid' | 'unpaid',
@@ -547,13 +470,16 @@ const payerOptions = computed(() => {
     payer.payer_id === null ? [] : [{ id: payer.payer_id, name: payer.payer_name }],
   )
 })
+const userQuery = computed(() => userSearch.value.trim().toLowerCase())
+const accountQuery = computed(() => accountSearch.value.trim().toLowerCase())
 const filteredAccounts = computed(() =>
   (data.value?.items ?? []).filter(
     (a) =>
-      (!search.value.trim() ||
-        (selectedMonth.value ? a.account_name : `${a.account_name} ${a.platform} ${a.plan_name ?? ''}`)
-          .toLowerCase()
-          .includes(search.value.trim().toLowerCase())) &&
+      (!userQuery.value ||
+        [a.owner?.username, a.owner?.email].some(value => value?.toLowerCase().includes(userQuery.value))) &&
+      (!accountQuery.value ||
+        [a.account_name, a.account_email, ...(!selectedMonth.value ? [a.platform, a.plan_name] : [])]
+          .some(value => value?.toLowerCase().includes(accountQuery.value))) &&
       (!payerFilter.value ||
         (payerFilter.value === 'none'
           ? !a.payer_id
@@ -575,7 +501,7 @@ const sortedHistory = computed(() =>
     b.month.localeCompare(a.month),
   ),
 )
-watch([search, payerFilter, statusFilter], () => {
+watch([userSearch, accountSearch, payerFilter, statusFilter], () => {
   page.value = 1
 })
 function changeMonth(event: Event) {
@@ -593,7 +519,10 @@ function changeMonth(event: Event) {
 }
 function selectMonth(month: string) {
   if (busy.value || month === selectedMonth.value) return
-  if (Boolean(month) !== Boolean(selectedMonth.value)) search.value = ''
+  if (Boolean(month) !== Boolean(selectedMonth.value)) {
+    userSearch.value = ''
+    accountSearch.value = ''
+  }
   selectedMonth.value = month
   payerFilter.value = ''
   page.value = 1
@@ -638,49 +567,22 @@ async function sync() {
   }
 }
 function edit(account: BillingAccount) {
-  editing.value = account
-  originalRenewalDate.value = account.renewal_date?.slice(0, 10) ?? ''
-  Object.assign(form, {
-    renewal_date: originalRenewalDate.value,
-    plan_id: account.plan_id,
-    price: account.price,
-    cost: account.cost,
-    payer_id: account.payer_id,
-    payment_status: account.payment_status,
+  // Keep email searches out of URLs while restoring this exact list on Back.
+  window.history.replaceState({
+    ...window.history.state,
+    billingFilters: {
+      userSearch: userSearch.value,
+      accountSearch: accountSearch.value,
+      payer: payerFilter.value,
+      status: statusFilter.value,
+      page: page.value,
+    },
+  }, '')
+  void router.push({
+    name: 'AdminAccountBillingEdit',
+    params: { id: account.account_id },
+    state: { fromBillingList: true },
   })
-}
-function applyPlan() {
-  const plan = catalog.value.plans.find((p) => p.id === form.plan_id)
-  if (plan) {
-    form.price = plan.price
-    form.cost = plan.cost
-  }
-}
-async function save() {
-  if (
-    !editing.value ||
-    saving.value ||
-    !Number.isFinite(form.price) ||
-    form.price < 0 ||
-    !Number.isFinite(form.cost) ||
-    form.cost < 0
-  )
-    return
-  saving.value = true
-  try {
-    await updateBillingAccount(editing.value.account_id, {
-      ...form,
-      renewal_date: form.renewal_date || null,
-      renewal_date_changed: form.renewal_date !== originalRenewalDate.value,
-    })
-    editing.value = null
-    app.showSuccess('账号支付信息已保存')
-    await load()
-  } catch (err) {
-    app.showError(message(err))
-  } finally {
-    saving.value = false
-  }
 }
 function showHistory(account: BillingAccount) {
   historyAccount.value = account
@@ -736,5 +638,9 @@ onMounted(load)
 }
 .billing-table td {
   @apply border-t border-gray-100 px-5 py-4 dark:border-dark-700;
+}
+.account-list th,
+.account-list td {
+  @apply px-3;
 }
 </style>
