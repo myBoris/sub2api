@@ -32,6 +32,8 @@ func ProvideGrokOAuthService(proxyRepo ProxyRepository, oauthClient GrokOAuthCli
 type BuildInfo struct {
 	Version   string
 	BuildType string
+	Commit    string
+	Date      string
 }
 
 // ProvidePricingService creates and initializes PricingService
@@ -45,8 +47,12 @@ func ProvidePricingService(cfg *config.Config, remoteClient PricingRemoteClient)
 }
 
 // ProvideUpdateService creates UpdateService with BuildInfo
-func ProvideUpdateService(cache UpdateCache, githubClient GitHubReleaseClient, buildInfo BuildInfo) *UpdateService {
-	return NewUpdateService(cache, githubClient, buildInfo.Version, buildInfo.BuildType)
+func ProvideUpdateService(cache UpdateCache, githubClient GitHubReleaseClient, dockerClient DockerHubImageClient, buildInfo BuildInfo) *UpdateService {
+	svc := NewUpdateService(cache, githubClient, buildInfo.Version, buildInfo.BuildType)
+	svc.dockerClient = dockerClient
+	svc.currentCommit = buildInfo.Commit
+	svc.currentBuildDate = buildInfo.Date
+	return svc
 }
 
 // ProvideEmailQueueService creates EmailQueueService with default worker count

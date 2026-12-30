@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -63,10 +64,16 @@ type GitHubReleaseClient interface {
 
 // UpdateService handles software updates
 type UpdateService struct {
-	cache          UpdateCache
-	githubClient   GitHubReleaseClient
-	currentVersion string
-	buildType      string // "source" for manual builds, "release" for CI builds
+	cache            UpdateCache
+	githubClient     GitHubReleaseClient
+	currentVersion   string
+	buildType        string // "source" for manual builds, "release" for CI builds
+	dockerClient     DockerHubImageClient
+	currentCommit    string
+	currentBuildDate string
+	dockerMu         sync.Mutex
+	dockerCached     *DockerHubRelease
+	dockerCachedAt   time.Time
 
 	// Optional test seams; nil uses production sysutil implementations.
 	executablePathFn func() (string, error)
@@ -85,13 +92,14 @@ func NewUpdateService(cache UpdateCache, githubClient GitHubReleaseClient, versi
 
 // UpdateInfo contains update information
 type UpdateInfo struct {
-	CurrentVersion string       `json:"current_version"`
-	LatestVersion  string       `json:"latest_version"`
-	HasUpdate      bool         `json:"has_update"`
-	ReleaseInfo    *ReleaseInfo `json:"release_info,omitempty"`
-	Cached         bool         `json:"cached"`
-	Warning        string       `json:"warning,omitempty"`
-	BuildType      string       `json:"build_type"` // "source" or "release"
+	CurrentVersion string               `json:"current_version"`
+	LatestVersion  string               `json:"latest_version"`
+	HasUpdate      bool                 `json:"has_update"`
+	ReleaseInfo    *ReleaseInfo         `json:"release_info,omitempty"`
+	Cached         bool                 `json:"cached"`
+	Warning        string               `json:"warning,omitempty"`
+	BuildType      string               `json:"build_type"` // "source" or "release"
+	DockerHub      *DockerHubUpdateInfo `json:"docker_hub,omitempty"`
 }
 
 // ReleaseInfo contains GitHub release details
@@ -253,6 +261,12 @@ func (s *UpdateService) applyReleaseAssets(ctx context.Context, releaseAssets []
 		return fmt.Errorf("extraction failed: %w", err)
 	}
 
+	return s.installUpdateBinary(ctx, newBinaryPath, exePath)
+}
+
+// installUpdateBinary is shared by GitHub rollback and Docker Hub updates.
+// Verify before touching the active executable, then retain its local backup.
+func (s *UpdateService) installUpdateBinary(ctx context.Context, newBinaryPath, exePath string) error {
 	// Set executable permission before verification and replacement
 	if err := os.Chmod(newBinaryPath, 0755); err != nil {
 		return fmt.Errorf("chmod failed: %w", err)

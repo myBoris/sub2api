@@ -10,7 +10,8 @@ import { i18n } from '@/i18n'
 import {
   checkUpdates as checkUpdatesAPI,
   type VersionInfo,
-  type ReleaseInfo
+  type ReleaseInfo,
+  type DockerHubUpdateInfo
 } from '@/api/admin/system'
 import { getPublicSettings as fetchPublicSettingsAPI } from '@/api/auth'
 
@@ -43,6 +44,8 @@ export const useAppStore = defineStore('app', () => {
   const hasUpdate = ref<boolean>(false)
   const buildType = ref<string>('source')
   const releaseInfo = ref<ReleaseInfo | null>(null)
+  const officialVersionWarning = ref('')
+  const dockerHubUpdate = ref<DockerHubUpdateInfo | null>(null)
 
   // Auto-incrementing ID for toasts
   let toastIdCounter = 0
@@ -249,6 +252,8 @@ export const useAppStore = defineStore('app', () => {
         has_update: hasUpdate.value,
         build_type: buildType.value,
         release_info: releaseInfo.value || undefined,
+        warning: officialVersionWarning.value || undefined,
+        docker_hub: dockerHubUpdate.value || undefined,
         cached: true
       }
     }
@@ -266,6 +271,8 @@ export const useAppStore = defineStore('app', () => {
       hasUpdate.value = data.has_update
       buildType.value = data.build_type || 'source'
       releaseInfo.value = data.release_info || null
+      officialVersionWarning.value = data.warning || ''
+      dockerHubUpdate.value = data.docker_hub || null
       versionLoaded.value = true
       return data
     } catch (error) {
@@ -282,6 +289,7 @@ export const useAppStore = defineStore('app', () => {
   function clearVersionCache(): void {
     versionLoaded.value = false
     hasUpdate.value = false
+    dockerHubUpdate.value = null
   }
 
   // ==================== Public Settings Management ====================
@@ -463,6 +471,8 @@ export const useAppStore = defineStore('app', () => {
     hasUpdate,
     buildType,
     releaseInfo,
+    officialVersionWarning,
+    dockerHubUpdate,
 
     // Computed
     hasActiveToasts,

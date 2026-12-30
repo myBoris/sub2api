@@ -10,6 +10,7 @@ vi.mock('@/stores', () => ({
   useAuthStore: () => ({ isAdmin: true }),
   useAppStore: () => ({
     currentVersion: '0.2.30', latestVersion: '0.2.31', hasUpdate: true, buildType: 'release',
+    dockerHubUpdate: { latest_version: '0.2.31', has_update: true, supported: true },
     fetchVersion: vi.fn(), clearVersionCache: vi.fn()
   })
 }))

@@ -19,6 +19,22 @@ export interface VersionInfo {
   cached: boolean
   warning?: string
   build_type: string // "source" for manual builds, "release" for CI builds
+  docker_hub?: DockerHubUpdateInfo
+}
+
+export interface DockerHubUpdateInfo {
+  current_version: string
+  latest_version: string
+  has_update: boolean
+  repository: string
+  tag: string
+  digest: string
+  revision: string
+  current_revision: string
+  published_at: string
+  supported: boolean
+  cached: boolean
+  warning?: string
 }
 
 /**
@@ -62,7 +78,8 @@ export async function getRollbackVersions(): Promise<{ versions: RollbackVersion
 }
 
 /**
- * In-place update/rollback downloads a full release binary from GitHub, which
+ * In-place updates download image layers from Docker Hub; rollback downloads
+ * a release binary from GitHub. Either operation
  * can take several minutes on slow links. The global 30s axios timeout would
  * abort the request mid-download (#4504), so these calls wait as long as the
  * backend allows (15 minutes server-side).
@@ -71,7 +88,7 @@ const UPDATE_REQUEST_TIMEOUT_MS = 15 * 60 * 1000
 
 /**
  * Perform system update
- * Downloads and applies the latest version
+ * Extracts and applies the latest stable ancodej/sub2api image binary
  */
 export async function performUpdate(): Promise<UpdateResult> {
   const { data } = await apiClient.post<UpdateResult>('/admin/system/update', undefined, {

@@ -178,6 +178,9 @@ func RegisterAuthRoutes(
 			}),
 			h.Auth.CreateWeChatOAuthAccount,
 		)
+		auth.POST("/oidc/delegate", rateLimiter.LimitWithOptions("cloakai-delegate", 120, time.Minute, middleware.RateLimitOptions{
+			FailureMode: middleware.RateLimitFailClose,
+		}), h.Auth.CloakAIDelegate)
 		auth.GET("/oauth/oidc/start", h.Auth.OIDCOAuthStart)
 		auth.POST("/oauth/oidc/start", rateLimiter.LimitWithOptions("oauth-oidc-start", 20, time.Minute, middleware.RateLimitOptions{
 			FailureMode: middleware.RateLimitFailClose,

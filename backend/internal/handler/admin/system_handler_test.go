@@ -24,6 +24,10 @@ type systemHandlerUpdateServiceStub struct {
 	updateInfo            *service.UpdateInfo
 	checkErr              error
 	checkForces           []bool
+	dockerInfo            *service.DockerHubUpdateInfo
+	dockerErr             error
+	dockerCheckForces     []bool
+	targetVersion         string
 	performCall           int
 	performCtxErr         error
 	performHasDeadline    bool
@@ -43,7 +47,18 @@ func (s *systemHandlerUpdateServiceStub) CheckUpdate(_ context.Context, force bo
 	return s.updateInfo, s.checkErr
 }
 
-func (s *systemHandlerUpdateServiceStub) PerformUpdate(ctx context.Context) error {
+func (s *systemHandlerUpdateServiceStub) CheckDockerHubUpdate(_ context.Context, force bool) (*service.DockerHubUpdateInfo, error) {
+	s.dockerCheckForces = append(s.dockerCheckForces, force)
+	if s.dockerInfo != nil || s.dockerErr != nil {
+		return s.dockerInfo, s.dockerErr
+	}
+	if s.updateInfo != nil {
+		return &service.DockerHubUpdateInfo{CurrentVersion: s.updateInfo.CurrentVersion, LatestVersion: s.updateInfo.LatestVersion}, nil
+	}
+	return &service.DockerHubUpdateInfo{}, nil
+}
+
+func (s *systemHandlerUpdateServiceStub) PerformDockerHubUpdate(ctx context.Context) error {
 	s.performCall++
 	s.performCtxErr = ctx.Err()
 	_, s.performHasDeadline = ctx.Deadline()
@@ -100,7 +115,9 @@ func newSystemHandlerTestRouter(t *testing.T, updateSvc *systemHandlerUpdateServ
 	handler := NewSystemHandler(updateSvc, lockSvc)
 
 	router := gin.New()
+	router.GET("/api/v1/admin/system/check-updates", handler.CheckUpdates)
 	router.POST("/api/v1/admin/system/update", handler.PerformUpdate)
+	router.POST("/api/v1/admin/system/update-image", handler.UpdateImageVersion)
 	router.POST("/api/v1/admin/system/rollback", handler.Rollback)
 	router.GET("/api/v1/admin/system/rollback-versions", handler.GetRollbackVersions)
 	router.POST("/api/v1/admin/system/restart", handler.RestartService)
@@ -139,7 +156,8 @@ func TestSystemHandlerPerformUpdateAlreadyUpToDateReturnsOK(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, 1, updateSvc.performCall)
-	require.Equal(t, []bool{false}, updateSvc.checkForces)
+	require.Equal(t, []bool{false}, updateSvc.dockerCheckForces)
+	require.Empty(t, updateSvc.checkForces)
 	requireSystemLockStatus(t, repo, service.IdempotencyStatusSucceeded)
 
 	var body systemUpdateResponseEnvelope
@@ -359,4 +377,29 @@ func TestSystemHandlerRestartServiceReturnsBootIDAndInvokesSupervisorReload(t *t
 	require.Eventually(t, func() bool {
 		return reloaded.Load() == 1
 	}, 2*time.Second, 20*time.Millisecond)
+}
+
+func (s *systemHandlerUpdateServiceStub) UpdateImageVersion(ctx context.Context, version string) error {
+	s.targetVersion = version
+	return s.PerformDockerHubUpdate(ctx)
+}
+
+func TestSystemHandlerTargetImageVersion(t *testing.T) {
+	svc := &systemHandlerUpdateServiceStub{}
+	router := newSystemHandlerTestRouter(t, svc, newMemoryIdempotencyRepoStub())
+	for _, version := range []string{"", "latest", "other/repo:1.2.3", "1.2.3-beta", "0.2.32"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/system/update-image", strings.NewReader(`{"version":"`+version+`"}`))
+		req.Header.Set("Idempotency-Key", "target-test")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if version != "0.2.32" {
+			require.Equal(t, 400, rec.Code)
+			require.Zero(t, svc.performCall)
+			continue
+		}
+		require.Equal(t, 200, rec.Code)
+		require.Equal(t, version, svc.targetVersion)
+		require.Equal(t, 1, svc.performCall)
+		require.Contains(t, rec.Body.String(), "need_restart")
+	}
 }

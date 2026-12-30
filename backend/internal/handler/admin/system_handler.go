@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -45,7 +47,9 @@ func systemUpdateContext(ctx context.Context) (context.Context, context.CancelFu
 
 type systemUpdateService interface {
 	CheckUpdate(ctx context.Context, force bool) (*service.UpdateInfo, error)
-	PerformUpdate(ctx context.Context) error
+	CheckDockerHubUpdate(ctx context.Context, force bool) (*service.DockerHubUpdateInfo, error)
+	PerformDockerHubUpdate(ctx context.Context) error
+	UpdateImageVersion(context.Context, string) error
 	Rollback() error
 	ListRollbackVersions(ctx context.Context) ([]service.RollbackVersion, error)
 	RollbackToVersion(ctx context.Context, version string) error
@@ -72,19 +76,51 @@ func (h *SystemHandler) GetVersion(c *gin.Context) {
 // GET /api/v1/admin/system/check-updates
 func (h *SystemHandler) CheckUpdates(c *gin.Context) {
 	force := c.Query("force") == "true"
+	var dockerInfo *service.DockerHubUpdateInfo
+	var dockerErr error
+	var checks sync.WaitGroup
+	checks.Add(1)
+	go func() {
+		defer checks.Done()
+		dockerInfo, dockerErr = h.updateSvc.CheckDockerHubUpdate(c.Request.Context(), force)
+	}()
 	info, err := h.updateSvc.CheckUpdate(c.Request.Context(), force)
+	checks.Wait()
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	response.Success(c, info)
+	if dockerErr != nil {
+		dockerInfo = &service.DockerHubUpdateInfo{Repository: service.DockerHubUpdateRepository, Warning: dockerErr.Error()}
+	}
+	// The official response remains at the top level for existing clients.
+	copyInfo := *info
+	copyInfo.DockerHub = dockerInfo
+	response.Success(c, &copyInfo)
 }
 
 // PerformUpdate downloads and applies the update
 // POST /api/v1/admin/system/update
 func (h *SystemHandler) PerformUpdate(c *gin.Context) {
-	operationID := buildSystemOperationID(c, "update")
-	payload := gin.H{"operation_id": operationID}
+	h.performImageUpdate(c, "")
+}
+
+var stableVersion = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
+
+func (h *SystemHandler) UpdateImageVersion(c *gin.Context) {
+	var body struct {
+		Version string `json:"version"`
+	}
+	if c.ShouldBindJSON(&body) != nil || !stableVersion.MatchString(body.Version) {
+		response.Error(c, http.StatusBadRequest, "invalid image version")
+		return
+	}
+	h.performImageUpdate(c, body.Version)
+}
+
+func (h *SystemHandler) performImageUpdate(c *gin.Context, version string) {
+	operationID := buildSystemOperationID(c, "update:"+version)
+	payload := gin.H{"operation_id": operationID, "version": version}
 	executeAdminIdempotentJSON(c, "admin.system.update", payload, service.DefaultSystemOperationIdempotencyTTL(), func(ctx context.Context) (any, error) {
 		lock, release, err := h.acquireSystemLock(ctx, operationID)
 		if err != nil {
@@ -99,9 +135,14 @@ func (h *SystemHandler) PerformUpdate(c *gin.Context) {
 		updateCtx, cancel := systemUpdateContext(ctx)
 		defer cancel()
 
-		if err := h.updateSvc.PerformUpdate(updateCtx); err != nil {
+		if version == "" {
+			err = h.updateSvc.PerformDockerHubUpdate(updateCtx)
+		} else {
+			err = h.updateSvc.UpdateImageVersion(updateCtx, version)
+		}
+		if err != nil {
 			if errors.Is(err, service.ErrNoUpdateAvailable) {
-				info, checkErr := h.updateSvc.CheckUpdate(updateCtx, false)
+				info, checkErr := h.updateSvc.CheckDockerHubUpdate(updateCtx, false)
 				if checkErr != nil {
 					releaseReason = "SYSTEM_UPDATE_FAILED"
 					return nil, checkErr

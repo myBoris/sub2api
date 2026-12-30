@@ -20,6 +20,16 @@ export default {
   // Version Badge
   version: {
     currentVersion: '当前版本',
+    officialVersion: '官方版本',
+    officialRollback: '官方版本回退',
+    customVersion: 'ancodej/sub2api',
+    checkingFailed: '版本检查暂不可用',
+    customUnavailable: '尚未获取到镜像版本，请刷新重试',
+    customLinuxOnly: '在线更新需要 Linux 发布版本',
+    customSourceHint: '源码构建请合并 myBoris/sub2api 的最新代码后重新编译',
+    customUpdateHint: '更新将保留定制功能，完成后需重启服务',
+    sameVersionUpdate: '此版本有新的构建可用',
+    viewImage: '查看镜像版本',
     latestVersion: '最新版本',
     upToDate: '已是最新版本',
     updateAvailable: '有新版本可用！',

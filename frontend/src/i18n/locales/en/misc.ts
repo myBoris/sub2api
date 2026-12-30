@@ -20,6 +20,16 @@ export default {
   // Version Badge
   version: {
     currentVersion: 'Current Version',
+    officialVersion: 'Official Version',
+    officialRollback: 'Official Version Rollback',
+    customVersion: 'ancodej/sub2api',
+    checkingFailed: 'Version check is temporarily unavailable',
+    customUnavailable: 'Image version is unavailable. Refresh to try again.',
+    customLinuxOnly: 'Online updates require a Linux release build',
+    customSourceHint: 'Merge the latest myBoris/sub2api source and rebuild',
+    customUpdateHint: 'Updates preserve custom features. Restart the service afterwards.',
+    sameVersionUpdate: 'A new build of this version is available',
+    viewImage: 'View Image Versions',
     latestVersion: 'Latest Version',
     upToDate: "You're running the latest version.",
     updateAvailable: 'A new version is available!',
