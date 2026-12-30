@@ -1082,7 +1082,7 @@ func (s *GatewayService) isUpstreamModelRestrictedByChannel(ctx context.Context,
 			requestedModel = mapping.MappedModel
 		}
 	}
-	upstreamModel := resolveAccountUpstreamModel(account, requestedModel)
+	upstreamModel := resolveAccountUpstreamModel(ctx, account, requestedModel)
 	if upstreamModel == "" {
 		return false
 	}
@@ -1090,9 +1090,9 @@ func (s *GatewayService) isUpstreamModelRestrictedByChannel(ctx context.Context,
 }
 
 // resolveAccountUpstreamModel 确定账号将请求模型映射为什么上游模型。
-func resolveAccountUpstreamModel(account *Account, requestedModel string) string {
+func resolveAccountUpstreamModel(ctx context.Context, account *Account, requestedModel string) string {
 	if account.Platform == PlatformAntigravity {
-		return mapAntigravityModel(account, requestedModel)
+		return mapAntigravityModelForRequest(ctx, account, requestedModel)
 	}
 	return account.GetMappedModel(requestedModel)
 }

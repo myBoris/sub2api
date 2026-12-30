@@ -293,40 +293,39 @@ func (s *AntigravityGatewayService) handleAntigravityModelRateLimitBeforePolicy(
 	return true
 }
 
-// mapAntigravityModel 获取映射后的模型名
-// 完全依赖映射配置：账户映射（通配符）→ 默认映射兜底（DefaultAntigravityModelMapping）
-// 注意：返回空字符串表示模型不被支持，调度时会过滤掉该账号
+// mapAntigravityModel 用于没有请求上下文的模型能力检查。
 func mapAntigravityModel(account *Account, requestedModel string) string {
+	return mapAntigravityModelForRequest(context.Background(), account, requestedModel)
+}
+
+// 只有 OAuth 账号走 Antigravity 档位转换。透传账号仍须直接匹配请求模型。
+func mapAntigravityModelForRequest(ctx context.Context, account *Account, requestedModel string) string {
 	if account == nil {
 		return ""
 	}
-	requestedModel = strings.TrimPrefix(requestedModel, "models/")
-
-	// 获取映射表（未配置时自动使用 DefaultAntigravityModelMapping）
-	mapping := account.GetModelMapping()
-	if len(mapping) == 0 {
-		return "" // 无映射配置（非 Antigravity 平台）
+	if account.Platform != PlatformAntigravity || account.Type != AccountTypeOAuth {
+		return lookupAntigravityModel(account, requestedModel)
 	}
-
-	// 通过映射表查询（支持精确匹配 + 通配符）
-	mapped := account.GetMappedModel(requestedModel)
-
-	// 判断是否映射成功（mapped != requestedModel 说明找到了映射规则）
-	if mapped != requestedModel {
-		return mapped
+	level := geminiThinkingLevelFromContext(ctx)
+	if level == "" {
+		// 其它协议在转发时才解析档位，已有基础名映射应继续按原名检查渠道限制和冷却。
+		if mapped := lookupAntigravityModel(account, requestedModel); mapped != "" {
+			return mapped
+		}
 	}
+	return resolveAntigravityModelForLevel(account, requestedModel, level)
+}
 
-	// 如果 mapped == requestedModel，检查是否在映射表中配置（精确或通配符）
-	// 这区分两种情况：
-	// 1. 映射表中有 "model-a": "model-a"（显式透传）→ 返回 model-a
-	// 2. 通配符匹配 "claude-*": "claude-sonnet-4-5" 恰好目标等于请求名 → 返回 model-a
-	// 3. 映射表中没有 model-a 的配置 → 返回空（不支持）
-	if account.IsModelSupported(requestedModel) {
-		return requestedModel
+// lookupAntigravityModel 按账号的精确映射或通配符查找，未配置时返回空字符串。
+func lookupAntigravityModel(account *Account, requestedModel string) string {
+	if account == nil {
+		return ""
 	}
-
-	// 未在映射表中配置的模型，返回空字符串（不支持）
-	return ""
+	mapped, matched := account.ResolveMappedModel(strings.TrimPrefix(requestedModel, "models/"))
+	if !matched {
+		return ""
+	}
+	return mapped
 }
 
 // getMappedModel 获取映射后的模型名
@@ -341,10 +340,15 @@ func (s *AntigravityGatewayService) getMappedModel(account *Account, requestedMo
 // 404 "Requested entity was not found." 拒绝，因此所有转发入口都必须经过这一步。
 // thinkingLevel 为空时按 high 兜底；调用方可按自身协议传入推导出的档位。
 func (s *AntigravityGatewayService) getMappedModelForThinkingLevel(account *Account, requestedModel string, thinkingLevel string) string {
+	return resolveAntigravityModelForLevel(account, requestedModel, thinkingLevel)
+}
+
+// 调度和转发共用同一套档位优先级和别名规则。
+func resolveAntigravityModelForLevel(account *Account, requestedModel string, thinkingLevel string) string {
 	if mapped, ok := resolveGeminiThinkingVariantForLevel(account, requestedModel, thinkingLevel); ok {
 		return mapped
 	}
-	return mapAntigravityModel(account, requestedModel)
+	return lookupAntigravityModel(account, requestedModel)
 }
 
 func resolveAntigravityProjectID(account *Account) (string, error) {

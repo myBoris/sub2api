@@ -653,16 +653,14 @@ func prefetchedStickyAccountIDFromContext(ctx context.Context, groupID *int64) i
 // and the sticky session binding should be cleared.
 // Delegates to IsSchedulable() for account-level checks, plus model-level rate limiting.
 func shouldClearStickySession(account *Account, requestedModel string) bool {
+	return shouldClearStickySessionWithContext(context.Background(), account, requestedModel)
+}
+
+func shouldClearStickySessionWithContext(ctx context.Context, account *Account, requestedModel string) bool {
 	if account == nil {
 		return false
 	}
-	if !account.IsSchedulable() {
-		return true
-	}
-	if remaining := account.GetRateLimitRemainingTimeWithContext(context.Background(), requestedModel); remaining > 0 {
-		return true
-	}
-	return false
+	return !account.IsSchedulable() || account.GetRateLimitRemainingTimeWithContext(ctx, requestedModel) > 0
 }
 
 type AccountWaitPlan struct {
@@ -1298,6 +1296,11 @@ func (s *GatewayService) BindStickySessionAfterProfitAdmission(ctx context.Conte
 // or model-rate-limited for requestedModel and should clear its sticky binding.
 func (s *GatewayService) ShouldClearStickyAccount(account *Account, requestedModel string) bool {
 	return shouldClearStickySession(account, requestedModel)
+}
+
+// ShouldClearStickyAccountWithContext 按当前请求的实际模型档位判断是否清除绑定。
+func (s *GatewayService) ShouldClearStickyAccountWithContext(ctx context.Context, account *Account, requestedModel string) bool {
+	return shouldClearStickySessionWithContext(ctx, account, requestedModel)
 }
 
 // GetCachedSessionAccountID retrieves the account ID bound to a sticky session.

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 
@@ -16,11 +17,11 @@ import (
 //
 // 这里在账号 model_mapping 没有为裸名配置显式条目、但配置了它的后缀变体时，
 // 按 thinkingConfig 自动挑一个变体：
-//   - thinkingLevel: "low" / "medium" / "high" → 同名后缀
+//   - thinkingLevel: "low" / "medium" / "high" / "xhigh" → 同名后缀，minimal 和 max 分别归入 low 和 xhigh
 //   - thinkingBudget: -1（动态）→ high；0 → low；1..1024 → low；1025..8192 → medium；>8192 → high
 //   - 未携带 thinkingConfig → high（与 Gemini 3 系列默认开启动态思考一致）
 // 选中的后缀在映射表里不存在时按 high → medium → low → tiered 的顺序降级到存在的变体。
-// 显式映射（裸名本身在 model_mapping 里）始终优先，行为与现在完全一致。
+// 裸名显式映射到其它模型时，以该别名为准。
 
 // geminiThinkingTierSuffixes 是 Gemini 模型 ID 上表示思考档位的全部后缀（统一小写）。
 // Antigravity 目录除 -low/-medium/-high/-tiered 外还会登记 -xhigh 等档位（如 gemini-4-neon-xhigh），
@@ -28,6 +29,25 @@ import (
 // 注意：裸名自动解析时的候选档位顺序是另一份列表（见 resolveGeminiThinkingVariantForLevel），
 // 不会因为这里多列了后缀而主动升档。
 var geminiThinkingTierSuffixes = []string{"-minimal", "-low", "-medium", "-high", "-xhigh", "-max", "-tiered"}
+
+type geminiThinkingLevelKey struct{}
+
+// WithGeminiThinkingLevel 在选账号前解析原生请求的档位。只保存档位，避免每个候选账号重复解析请求体。
+func WithGeminiThinkingLevel(ctx context.Context, model string, body []byte) context.Context {
+	model = strings.TrimPrefix(model, "models/")
+	if !strings.HasPrefix(model, "gemini-") || hasGeminiThinkingVariantSuffix(model) {
+		return ctx
+	}
+	return context.WithValue(ctx, geminiThinkingLevelKey{}, geminiThinkingLevelFromBody(body))
+}
+
+func geminiThinkingLevelFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	level, _ := ctx.Value(geminiThinkingLevelKey{}).(string)
+	return level
+}
 
 const (
 	geminiThinkingBudgetLowMax    = 1024
@@ -185,6 +205,13 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 		preferred = "high"
 	}
 	order := []string{preferred}
+	// 部分目录保留 minimal/max 名称。只有请求相应档位时才尝试这些别名。
+	switch preferred {
+	case "low":
+		order = append(order, "minimal")
+	case "xhigh":
+		order = append(order, "max")
+	}
 	for _, level := range []string{"high", "medium", "low", "tiered"} {
 		if level != preferred {
 			order = append(order, level)
@@ -192,18 +219,12 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 	}
 	for _, level := range order {
 		candidate := model + "-" + level
-		var (
-			variantMapped  string
-			variantMatched bool
-		)
-		if modelMatched {
-			variantMapped, variantMatched = mapping[candidate]
-		} else {
-			variantMapped, variantMatched = resolveRequestedModelInMapping(mapping, candidate)
+		// 裸名未声明时，只允许目录中真实存在的档位授予该能力，不能靠通配符或运行时补齐的变体推断。
+		variantMapped := mapping[candidate]
+		if strings.TrimSpace(variantMapped) == "" || (!modelMatched && account.isAntigravityInjectedDefaultPassthrough(candidate, variantMapped)) {
+			continue
 		}
-		if variantMatched && strings.TrimSpace(variantMapped) != "" {
-			return variantMapped, true
-		}
+		return variantMapped, true
 	}
 	return "", false
 }

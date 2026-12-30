@@ -175,6 +175,10 @@ func modelAvailabilityDiagnosisContextKey(ctx context.Context) string {
 		_, _ = b.WriteString(";thinking=")
 		_, _ = b.WriteString(strconv.FormatBool(enabled))
 	}
+	if level := geminiThinkingLevelFromContext(ctx); level != "" {
+		b.WriteString(";gemini_level=")
+		b.WriteString(level)
+	}
 	return b.String()
 }
 

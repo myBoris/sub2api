@@ -420,6 +420,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 	if !ok {
 		return
 	}
+	c.Request = c.Request.WithContext(service.WithGeminiThinkingLevel(c.Request.Context(), modelName, body))
 
 	// Get subscription (may be nil)
 	subscription, _ := middleware.GetSubscriptionFromContext(c)
@@ -801,7 +802,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 				failoverAction := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 				switch failoverAction {
 				case FailoverContinue:
-					if h.gatewayService.ShouldClearStickyAccount(account, modelName) {
+					if h.gatewayService.ShouldClearStickyAccountWithContext(requestCtx, account, modelName) {
 						stickyGuard.MarkAccountCleared(apiKey.GroupID, account.ID)
 					}
 					continue
