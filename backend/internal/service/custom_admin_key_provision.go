@@ -14,8 +14,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const scopedCloakIssuer = "https://auth.cloakai.cc/realms/cloakai"
-
 func scopedProvisionDenied() error {
 	return infraerrors.Forbidden("SCOPED_PROVISION_DENIED", "管理密钥只能为自己新建的普通用户办理开户")
 }
@@ -53,8 +51,8 @@ func (s *adminServiceImpl) createAdminUserWithScope(ctx context.Context, in *Cre
 func scopedBindAllowed(p *adminaccess.Principal, in AdminBindAuthIdentityInput) bool {
 	sub, err := uuid.Parse(in.ProviderSubject)
 	return p.KeyID != "" && slices.Contains(p.Policy.GlobalPermissions, "users.oidc.bind_created") &&
-		in.ProviderType == "oidc" && in.ProviderKey == scopedCloakIssuer &&
-		in.Issuer != nil && *in.Issuer == scopedCloakIssuer && err == nil && sub != uuid.Nil &&
+		in.ProviderType == "oidc" && in.ProviderKey == CloakIssuer &&
+		in.Issuer != nil && *in.Issuer == CloakIssuer && err == nil && sub != uuid.Nil &&
 		sub.String() == in.ProviderSubject && in.Channel == nil && in.Metadata == nil
 }
 
@@ -97,7 +95,7 @@ func scopedBindingTarget(key string, u *dbent.User, identities []*dbent.AuthIden
 			}
 			created = true
 		case "oidc":
-			if bound || a.ProviderKey != scopedCloakIssuer || a.Issuer == nil || *a.Issuer != scopedCloakIssuer || a.ProviderSubject != sub {
+			if bound || a.ProviderKey != CloakIssuer || a.Issuer == nil || *a.Issuer != CloakIssuer || a.ProviderSubject != sub {
 				return false
 			}
 			bound = true

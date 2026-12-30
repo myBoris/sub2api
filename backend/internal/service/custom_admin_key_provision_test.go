@@ -16,7 +16,7 @@ func TestScopedProvisionPermissions(t *testing.T) {
 	path := "/api/v1/admin/users"
 	allows := func(route string) bool { return adminaccess.RouteAllowed(p.Policy, "POST", path+route) }
 	in := CreateUserInput{Role: RoleUser, Email: "test@example.invalid", Password: "only-test-credential", Concurrency: 1}
-	issuer := scopedCloakIssuer
+	issuer := CloakIssuer
 	bind := AdminBindAuthIdentityInput{ProviderType: "oidc", ProviderKey: issuer, Issuer: &issuer, ProviderSubject: "4a109b19-0641-49ce-aa76-e05c65c42a8a"}
 	p.Policy.GlobalPermissions = []string{"users.read"}
 	require.False(t, allows(""))
@@ -65,7 +65,7 @@ func TestScopedProvisionTarget(t *testing.T) {
 	now := time.Now()
 	u := dbent.User{Role: RoleUser, Status: StatusActive, Email: "test@example.invalid", CreatedAt: now, SignupSource: "oidc"}
 	a := &dbent.AuthIdentity{ProviderType: "email", ProviderKey: "email", ProviderSubject: u.Email, Metadata: map[string]any{"source": "user_repo_create", "scoped_creator_key_id": "key1"}}
-	issuer := scopedCloakIssuer
+	issuer := CloakIssuer
 	other := &dbent.AuthIdentity{ProviderType: "oidc", ProviderKey: issuer, Issuer: &issuer, ProviderSubject: "sub"}
 	ok := func(x dbent.User, key string, ids ...*dbent.AuthIdentity) bool {
 		return scopedBindingTarget(key, &x, ids, "sub", now)

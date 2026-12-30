@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -17,8 +16,6 @@ import (
 )
 
 // Delegation is independent of the browser OIDC provider and never auto-links users.
-const cloakIssuer = "https://auth.cloakai.cc/realms/cloakai"
-
 func (h *AuthHandler) CloakAIDelegate(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
@@ -26,24 +23,18 @@ func (h *AuthHandler) CloakAIDelegate(c *gin.Context) {
 		c.AbortWithStatus(http.StatusForbidden)
 		return
 	}
-	clientID, configured := os.LookupEnv("CLOAKAI_DELEGATE_CLIENT_ID")
-	if !configured {
-		// Existing dedicated deployments mount only this client's secret.
-		clientID = "sub2api-04"
-	}
-	raw, err := os.ReadFile("/run/secrets/cloakai-delegate")
-	secret := strings.TrimSpace(string(raw))
-	if err != nil || secret == "" || strings.TrimSpace(clientID) == "" {
+	ctx := c.Request.Context()
+	clientID, secret, err := h.settingSvc.CloakDelegate(ctx)
+	if err != nil || secret == "" || clientID == "" {
 		c.AbortWithStatus(http.StatusForbidden)
 		return
 	}
-	ctx := c.Request.Context()
-	subject, status := verifyCloakGrant(ctx, cloakIssuer, clientID, secret, token)
+	subject, status := verifyCloakGrant(ctx, service.CloakIssuer, clientID, secret, token)
 	if status != http.StatusOK {
 		c.AbortWithStatus(status)
 		return
 	}
-	owner, err := h.findOAuthIdentityUser(ctx, service.PendingAuthIdentityKey{ProviderType: "oidc", ProviderKey: cloakIssuer, ProviderSubject: subject})
+	owner, err := h.findOAuthIdentityUser(ctx, service.PendingAuthIdentityKey{ProviderType: "oidc", ProviderKey: service.CloakIssuer, ProviderSubject: subject})
 	if err != nil || owner == nil {
 		c.AbortWithStatus(403)
 		return
@@ -59,7 +50,7 @@ func (h *AuthHandler) CloakAIDelegate(c *gin.Context) {
 		c.AbortWithStatus(503)
 		return
 	}
-	c.JSON(200, gin.H{"code": 0, "data": gin.H{"access_token": pair.AccessToken, "refresh_token": pair.RefreshToken, "expires_in": pair.ExpiresIn, "subject": subject, "issuer": cloakIssuer, "id": user.ID}})
+	c.JSON(200, gin.H{"code": 0, "data": gin.H{"access_token": pair.AccessToken, "refresh_token": pair.RefreshToken, "expires_in": pair.ExpiresIn, "subject": subject, "issuer": service.CloakIssuer, "id": user.ID}})
 }
 
 func cloakDelegateAllowed(user *service.User) bool {

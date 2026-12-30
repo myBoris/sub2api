@@ -17,7 +17,6 @@ import (
 )
 
 func TestCloakDelegateDisabled(t *testing.T) {
-	t.Setenv("CLOAKAI_DELEGATE_CLIENT_ID", "")
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest("POST", "/api/v1/auth/oidc/delegate", nil)
